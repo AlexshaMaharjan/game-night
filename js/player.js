@@ -69,10 +69,10 @@ function PhysicalGame({ uid, live, game, scores }) {
   const list = Object.entries(order).sort((a, b) => a[1] - b[1]).map(([id]) => id);
   const place = list.indexOf(uid) + 1, out = buzz?.out?.[uid], first = list.find(id => !buzz?.out?.[id]);
   const hit = () => { if (place || !buzz.open) return; navigator.vibrate?.(60); write(`buzz/${buzz.id}/${uid}`, serverTimestamp()).catch(() => toast('Too late, the buzzer is locked.')); };
-  const state = out ? 'out' : place ? 'hit' : buzz?.open ? 'ready' : 'shut';
+  const won = buzz?.won, state = won ? (won.id === uid ? 'hit' : 'shut') : out ? 'out' : place ? 'hit' : buzz?.open ? 'ready' : 'shut';
   return html`<div class="stage"><h1>${game?.emoji} ${game?.title}</h1><${Timer} timer=${live.timer} />
-    ${buzz && html`<button class=${'buzzer ' + state} disabled=${state !== 'ready'} onPointerDown=${hit} onClick=${hit}>${{ out: 'Wait for the next one', hit: place === 1 ? "You're first!" : `You're number ${place}`, ready: 'BUZZ', shut: 'Locked' }[state]}</button>
-      <p role="status">${first ? html`<b>${players[first]?.emoji} ${players[first]?.name}</b> answers` : buzz.open ? 'Buzz when you know it' : 'The host opens the buzzer'}</p>`}
+    ${buzz && html`<button class=${'buzzer ' + state} disabled=${state !== 'ready'} onPointerDown=${hit} onClick=${hit}>${won ? (won.id === uid ? 'You got it!' : 'Round over') : { out: 'Wait for the next one', hit: place === 1 ? "You're first!" : `You're number ${place}`, ready: 'BUZZ', shut: 'Locked' }[state]}</button>
+      <p role="status">${won ? (won.id === uid ? 'Well done! The next song comes soon.' : html`<b>${players[won.id]?.emoji} ${players[won.id]?.name}</b> got it. The next song comes soon.`) : first ? html`<b>${players[first]?.emoji} ${players[first]?.name}</b> answers` : buzz.open ? 'Buzz when you know it' : 'The host opens the buzzer'}</p>`}
     ${game?.kind === 'out' && html`<${Standing} ...${{ uid, game }} />`}
     ${!buzz && !live.timer && game?.kind !== 'out' && html`<p class="muted">Put your phone down and play. Your host adds the points.</p>`}
     <p>You have <b>${fmt(gameTotal(scores?.[live.act]))} points</b> in this game</p></div>`;

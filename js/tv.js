@@ -23,7 +23,7 @@ export function TV({ me, isHost }) {
           : html`<p class="big">${plural(live.count || 0, 'answer')} in${live.waiting ? `, waiting for ${live.waiting}` : ''}</p>`}</div>`
       : live.screen === 'game' ? html`<div class="stage"><h1>${game?.emoji} ${game?.title}</h1>${game?.kind !== 'out' && game?.tasks?.[game.cur] && html`<p class="big">${game.tasks[game.cur].title}</p>`}<${Timer} timer=${live.timer} />
         ${game?.kind === 'out' && html`<${Knockout} t=${game.tasks?.[game.cur] || {}} players=${players} />`}
-        ${live.buzz && html`<ol class="queue">${buzzed.slice(0, 5).map(([id]) => html`<li class=${live.buzz.out?.[id] ? 'dim' : ''}>${players[id].emoji} ${players[id].name}</li>`)}</ol>${!buzzed.length && html`<p class="big">${live.buzz.open ? 'Buzzers are open!' : 'Buzzers are locked'}</p>`}`}</div>`
+        ${live.buzz?.won ? html`<div class="winner"><b>${players[live.buzz.won.id]?.emoji} ${players[live.buzz.won.id]?.name}</b><span>got it!</span></div>` : live.buzz && html`<ol class="queue">${buzzed.slice(0, 5).map(([id]) => html`<li class=${live.buzz.out?.[id] ? 'dim' : ''}>${players[id].emoji} ${players[id].name}</li>`)}</ol>${!buzzed.length && html`<p class="big">${live.buzz.open ? 'Buzzers are open!' : 'Buzzers are locked'}</p>`}`}</div>`
       : live.screen === 'podium' ? html`<${Podium} live=${live} />`
       : html`<div class="stage"><h1>Join Game Night</h1>${me?.code && html`<${QR} text=${joinUrl(me.code)} /><p class="big">Party code <b class="code">${me.code}</b></p><p>${location.host}${location.pathname}</p>`}
         <ul class="crowd">${list.map(([id, p]) => html`<li key=${id}>${p.emoji} ${p.name}</li>`)}</ul></div>`}</div>

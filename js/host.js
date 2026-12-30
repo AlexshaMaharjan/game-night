@@ -37,7 +37,7 @@ const counts = g => { const w = isQuiz(g) ? 'question' : g.kind === 'buzz' ? 'so
 
 // Clears one game so it can be played from the start. Questions, photos, rounds and names stay.
 const fresh = (id, g) => ({ [`activities/${id}/finished`]: null, [`activities/${id}/skip`]: null, [`activities/${id}/cur`]: null,
-  ...(g.kind === 'out' ? { [`activities/${id}/tasks`]: null } : Object.fromEntries(Object.keys(g.tasks || {}).map(t => [`activities/${id}/tasks/${t}/played`, null]))) });
+  ...(g.kind === 'out' ? { [`activities/${id}/tasks`]: null } : Object.fromEntries(Object.keys(g.tasks || {}).flatMap(t => ['played', 'won'].map(k => [`activities/${id}/tasks/${t}/${k}`, null])))) });
 async function replay(ctx, id) {
   const g = ctx.games[id];
   if (!await ask(`Play ${g.title} again?`, 'It starts from the beginning and its points are cleared. Questions, photos and rounds stay. You can still undo this until you start playing.', 'Play again')) return false;
@@ -48,7 +48,7 @@ async function replay(ctx, id) {
   history.push({ old, replay: id }); await save(up); toast(`${g.title} is ready to play again`); return true;
 }
 const finish = (id, g) => save({ [`activities/${id}/finished`]: !g.finished });
-const undo = async () => { const last = history.pop(); if (last) { await save(last.old); toast('Last change undone'); } };
+const undo = async () => { const last = history.pop(); if (last) { const same = last.buzz && await run(read('live/buzz/id')) === last.buzz; await save({ ...last.old, ...(same ? last.back : {}) }); toast('Last change undone'); } };
 const Undo = () => html`<button class="btn small ghost" disabled=${!history.length} onClick=${undo}>Undo</button>`;
 
 function Games() {
@@ -276,10 +276,11 @@ function QuestionForm({ id, g, q, onClose }) {
 // Every change the host makes by hand to points or rounds goes through here, so it can always be undone.
 const history = [];
 const dropReplay = id => { history.splice(0, history.findLastIndex(x => x.replay === id) + 1); }; // new results must not be overwritten by an old undo
-function change(ctx, up) {
+// `now` is saved in the same step but not undone, `entry` holds what undoing a buzzer decision needs.
+function change(ctx, up, now = {}, entry = {}) {
   const roots = { scores: ctx.scores, teamScores: ctx.teamScores, activities: ctx.games }, old = {};
   for (const path in up) { const [root, ...keys] = path.split('/'); old[path] = keys.reduce((x, k) => x?.[k], roots[root]) ?? null; }
-  history.push({ old }); return save(up);
+  history.push({ old, ...entry }); return save({ ...up, ...now });
 }
 function setPoints(ctx, act, by, id, slot, value) {
   const v = int(value) || null, up = {};
@@ -304,29 +305,32 @@ function ScoreSheet({ id, g }) {
   const ko = g.kind === 'out', last = slots[slots.length - 1]?.id, firstOpen = slots.find(s => !s.played && !Object.values({ ...scores, ...teamScores }).some(x => x?.[id] && Object.keys(x[id]).some(k => slotOf(k) === s.id)))?.id;
   const [slot, setSlot] = useState(null), [by, setBy] = useState(g.by === 't' && !ko && Object.keys(teams).length ? 't' : 'p'), [form, setForm] = useState(null);
   const known = k => slots.some(s => s.id === k), cur = slot === 'm' || known(slot) ? slot : quiz ? 'm' : known(g.cur) ? g.cur : (ko ? last : firstOpen || last) || 'm';
-  const choose = k => { setSlot(k === 'm' || quiz ? k : null); if (k !== 'm' && !quiz && k !== g.cur) save({ [`activities/${id}/cur`]: k }); };
+  const choose = k => { setSlot(k === 'm' || quiz ? k : null); if (k !== 'm' && !quiz && k !== g.cur) save({ [`activities/${id}/cur`]: k, ...lockFor(k) }); };
+  // Another song starts with locked buzzers, so a buzz never counts for the wrong song.
+  const lockFor = (k, always) => g.kind === 'buzz' && (always || (live.act === id && live.buzz)) ? { live: { screen: 'game', act: id, buzz: { id: newId(), open: false, slot: k } } } : {};
   const task = g.tasks?.[cur], usual = (ko ? task?.step : task?.points) ?? g.points ?? 10, [amount, setAmount] = useState({}), step = amount[cur] ?? usual;
+  const song = cur !== 'm' ? cur : (known(g.cur) ? g.cur : firstOpen || last) || 'm'; // the buzzers stay on the song while the host gives extra points
   const src = by === 'p' ? scores : teamScores, value = who => src[who]?.[id]?.[cur] || 0, set = (who, v) => setPoints(ctx, id, by, who, cur, v);
   const rows = Object.entries(by === 'p' ? players : teams).filter(([, x]) => !x.hidden).sort((a, b) => a[1].name.localeCompare(b[1].name));
   const noun = g.kind === 'buzz' ? 'Song' : ko ? 'Game' : 'Round', off = !!g.skip?.[cur], current = slots.find(s => s.id === cur);
   const order = Math.max(0, ...slots.map(s => s.order || 0)) + 1, k0 = `activities/${id}`;
   const blank = () => ko ? koNew(g, order) : { title: `${noun} ${order}`, points: g.points ?? 10, order };
-  const addTask = (more = {}) => { const k = newId(); setSlot(null); return save({ [`${k0}/tasks/${k}`]: blank(), [`${k0}/cur`]: k, [`${k0}/finished`]: null, ...more }); };
+  const addTask = (more = {}, always) => { const k = newId(); setSlot(null); return save({ [`${k0}/tasks/${k}`]: blank(), [`${k0}/cur`]: k, [`${k0}/finished`]: null, ...lockFor(k, always), ...more }); };
   const nextTask = () => { // the prepared songs come first, a new one is added only after the last
-    const past = task ? { [`${k0}/tasks/${cur}/played`]: true } : {}, n = slots[slots.findIndex(s => s.id === cur) + 1];
-    if (!n || !task) return addTask(past);
-    setSlot(null); return save({ ...past, [`${k0}/cur`]: n.id });
+    const known = !!g.tasks?.[song], past = known ? { [`${k0}/tasks/${song}/played`]: true } : {}, n = slots[slots.findIndex(s => s.id === song) + 1];
+    if (!n || !known) return addTask(past, true);
+    setSlot(null); return save({ ...past, [`${k0}/cur`]: n.id, ...lockFor(n.id, true) });
   };
-  const redo = () => { const k = newId(); setSlot(null); dropReplay(id); return change(ctx, { [`${k0}/skip/${cur}`]: true, [`${k0}/tasks/${k}`]: ko ? { ...koNew(task, order), title: `${task.title} again` } : { title: `${task.title} again`.slice(0, 40), points: task.points ?? g.points ?? 10, order }, [`${k0}/cur`]: k, [`${k0}/finished`]: null }).then(() => toast(`${task.title} no longer counts. Play the new one now.`)); };
+  const redo = () => { const k = newId(); setSlot(null); dropReplay(id); return change(ctx, { [`${k0}/skip/${cur}`]: true, [`${k0}/tasks/${k}`]: ko ? { ...koNew(task, order), title: `${task.title} again` } : { title: `${task.title} again`.slice(0, 40), points: task.points ?? g.points ?? 10, order }, [`${k0}/cur`]: k, [`${k0}/finished`]: null }, lockFor(k)).then(() => toast(`${task.title} no longer counts. Play the new one now.`)); };
   const drop = async () => {
     if (!await ask(`Delete ${task.title}?`, 'Its points are deleted too. You can undo this.', 'Delete')) return;
     const up = { [`${k0}/tasks/${cur}`]: null, [`${k0}/skip/${cur}`]: null };
     for (const [root, all] of [['scores', scores], ['teamScores', teamScores]]) for (const who in all) for (const s of [cur, 'tm_' + cur]) if (all[who]?.[id]?.[s] !== undefined) up[`${root}/${who}/${id}/${s}`] = null;
-    setForm(null); setSlot(null); change(ctx, up);
+    setForm(null); setSlot(null); change(ctx, up, lockFor(null));
   };
   const onHere = live.screen === 'game' && live.act === id;
   return html`<div class=${quiz ? 'stack' : 'split'}>
-    ${!quiz && html`<div class="stack"><div class="card stack">${ko && html`<${Knockout} key=${cur === 'm' ? last : cur} ...${{ id, g, tid: cur === 'm' ? last : cur, addTask }} />`}${g.kind === 'buzz' && html`<${Buzzer} ...${{ id, g, step, cur, nextTask, setBoth: setPoints }} />`}<${TimerBox} ...${{ id, g, live, onHere }} /></div><${Notes} id=${id} /></div>`}
+    ${!quiz && html`<div class="stack"><div class="card stack">${ko && html`<${Knockout} key=${cur === 'm' ? last : cur} ...${{ id, g, tid: cur === 'm' ? last : cur, addTask }} />`}${g.kind === 'buzz' && html`<${Buzzer} ...${{ id, g, step: amount[song] ?? g.tasks?.[song]?.points ?? g.points ?? 10, cur: song, nextTask }} />`}<${TimerBox} ...${{ id, g, live, onHere }} /></div><${Notes} id=${id} /></div>`}
     <section class="card stack"><div class="row between"><h2>Points</h2><${Undo} /></div>
       ${ko && html`<p class="muted">Filled in for you. Change any number here if someone deserves more or less.</p>`}
       <div class="chips" role="group" aria-label="Round">${slots.map(s => html`<button aria-pressed=${s.id === cur} class=${g.skip?.[s.id] ? 'off' : ''} onClick=${() => choose(s.id)}>${s.title}${s.points !== undefined && html`<small>${fmt(s.points)} pts</small>`}</button>`)}
@@ -391,26 +395,37 @@ function Notes({ id }) {
     <textarea rows="12" aria-label="Host notes" placeholder="Song titles, words to draw or act, rules…" value=${t ?? text} onInput=${e => set(e.target.value)} onBlur=${() => { if (t !== null && t !== text) save({ [`secret/notes/${id}`]: t || null }); set(null); }}></textarea></details>`;
 }
 
-function Buzzer({ id, g, step, cur, nextTask, setBoth }) {
-  const ctx = useHost(), { live, players, scores } = ctx, buzz = live.screen === 'game' && live.act === id ? live.buzz : null;
+// One song, one winner. "Correct" gives the points, locks every buzzer and ends the round in a single step.
+const taps = {};
+const twiceIn = key => { const t = Date.now(), again = t - (taps[key] || 0) < 600; taps[key] = t; return again; }; // a double tap counts once
+function Buzzer({ id, g, step, cur, nextTask }) {
+  const ctx = useHost(), { live, players, scores } = ctx, mine = live.screen === 'game' && live.act === id && live.buzz, buzz = mine && (!mine.slot || mine.slot === cur) ? mine : null;
   const order = Object.entries(useDb(buzz ? `buzz/${buzz.id}` : null) || {}).filter(([p]) => players[p]).sort((a, b) => a[1] - b[1]);
   const timer = live.timer?.endsAt > now() ? live.timer : null; // a finished timer would lock the buzzers again at once
-  const newBuzz = (open, keep) => save({ live: { screen: 'game', act: id, buzz: { id: newId(), open }, timer: keep && buzz ? timer : null } });
-  const first = order.find(([p]) => !buzz.out?.[p])?.[0];
-  const judge = async ok => {
-    const was = scores[first]?.[id]?.[cur] || 0;
-    await setBoth(ctx, id, 'p', first, cur, was + (ok ? step : -(g.wrong || 0)));
-    await save(ok ? { 'live/buzz/open': false } : { [`live/buzz/out/${first}`]: true });
-    if (ok) toast(`${players[first]?.name} gets ${fmt(step)} points`);
+  const task = `activities/${id}/tasks/${cur}/won`, known = !!g.tasks?.[cur], won = buzz?.won || g.tasks?.[cur]?.won;
+  const newBuzz = (open, keep) => save({ live: { screen: 'game', act: id, buzz: { id: newId(), open, slot: cur }, timer: keep && buzz ? timer : null }, ...(known ? { [`activities/${id}/cur`]: cur } : {}) });
+  const first = won ? null : order.find(([p]) => !buzz.out?.[p])?.[0];
+  const judge = ok => {
+    if (won || !first || twiceIn(`${buzz.id}${ok}`)) return;
+    const by = ok ? step : -(g.wrong || 0), up = { [`scores/${first}/${id}/${cur}`]: int((scores[first]?.[id]?.[cur] || 0) + by) || null }, win = { id: first, pts: step };
+    if (ok && known) up[task] = win;
+    dropReplay(id);
+    change(ctx, up, ok ? { 'live/buzz/open': false, 'live/buzz/won': win, 'live/timer': null } : { [`live/buzz/out/${first}`]: true },
+      { buzz: buzz.id, won: ok && `${id}/${cur}`, back: ok ? { 'live/buzz/won': null } : { [`live/buzz/out/${first}`]: null } });
   };
-  return html`<div class="row between"><h2>Everyone's buzzer</h2><b class=${buzz?.open ? 'pill on' : 'pill'}>${buzz?.open ? 'Open' : 'Locked'}</b></div>
-    <div class="row three"><button class="btn" disabled=${buzz?.open} onClick=${() => buzz ? save({ 'live/buzz/open': true, 'live/timer': timer }) : newBuzz(true)}>Open all</button>
+  const takeBack = () => {
+    const i = history.findLastIndex(x => x.won === `${id}/${cur}`); if (i >= 0) history.splice(i, 1);
+    save({ [`scores/${won.id}/${id}/${cur}`]: players[won.id] ? int((scores[won.id]?.[id]?.[cur] || 0) - won.pts) || null : null, ...(known ? { [task]: null } : {}), ...(buzz ? { 'live/buzz/won': null } : {}) });
+  };
+  return html`<div class="row between"><h2>Everyone's buzzer</h2><b class=${buzz?.open ? 'pill on' : 'pill'}>${won ? 'Round over' : buzz?.open ? 'Open' : 'Locked'}</b></div>
+    ${won ? html`<div class="first" role="status"><small>Round over</small><b>${players[won.id]?.emoji} ${players[won.id]?.name || 'Someone who left'} got it</b><span>+${fmt(won.pts)} points</span><button class="btn small stop" onClick=${takeBack}>Take it back</button></div>`
+    : html`<div class="row three"><button class="btn" disabled=${buzz?.open} onClick=${() => buzz ? save({ 'live/buzz/open': true, 'live/timer': timer }) : newBuzz(true)}>Open all</button>
       <button class="btn stop" disabled=${!buzz?.open} onClick=${() => save({ 'live/buzz/open': false })}>Lock all</button>
-      <button class="btn ghost" onClick=${() => newBuzz(true, true)}>Reset all</button></div>
+      <button class="btn ghost" onClick=${() => newBuzz(true, true)}>Reset all</button></div>`}
     ${first && html`<div class="first"><small>${order.length > 1 ? 'Up now' : 'Buzzed first'}</small><b>${players[first]?.emoji} ${players[first]?.name}</b>
       <div class="row"><button class="btn yes" onClick=${() => judge(true)}>Correct +${fmt(step)}</button><button class="btn stop" onClick=${() => judge(false)}>Wrong −${g.wrong || 0}</button></div></div>`}
-    ${order.length > 0 && html`<ol class="lines">${order.map(([p, t], i) => html`<li key=${p} class=${buzz.out?.[p] ? 'dim' : ''}><span>${i + 1}. ${players[p]?.emoji} ${players[p]?.name}</span><b>${i ? `+${((t - order[0][1]) / 1000).toFixed(2)} s` : 'first'}</b></li>`)}</ol>`}
-    <button class="btn ghost" onClick=${async () => { await nextTask(); newBuzz(false); }}>Next song</button>`;
+    ${!won && order.length > 0 && html`<ol class="lines">${order.map(([p, t], i) => html`<li key=${p} class=${buzz.out?.[p] ? 'dim' : ''}><span>${i + 1}. ${players[p]?.emoji} ${players[p]?.name}</span><b>${i ? `+${((t - order[0][1]) / 1000).toFixed(2)} s` : 'first'}</b></li>`)}</ol>`}
+    <button class=${won ? 'btn big' : 'btn ghost'} onClick=${() => { if (!twiceIn('next')) nextTask(); }}>Next song</button>`;
 }
 
 function TimerBox({ id, g, live, onHere }) {
