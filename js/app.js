@@ -1,0 +1,104 @@
+import { render, useState, useEffect } from '../vendor/preact-htm.js';
+import { html, Overlay, Garland, Field, EMOJIS, run, useAwake } from './ui.js';
+import { configured, onUser, useDb, enter, logout, patch, newId, trackOnline } from './store.js';
+import { Player } from './player.js';
+import { Host } from './host.js';
+import { TV } from './tv.js';
+
+const saved = JSON.parse(localStorage.getItem('gamenight') || '{}');
+const save = x => localStorage.setItem('gamenight', JSON.stringify(Object.assign(saved, x)));
+const urlCode = (new URLSearchParams(location.search).get('code') || '').toUpperCase();
+const profile = code => ({ name: saved.name, emoji: saved.emoji || '🥳', code, joinedAt: Date.now() });
+
+const Shell = ({ children }) => html`<main class="gate"><${Garland} /><h1>Game Night</h1>${children}</main>`;
+
+function Login() {
+  const [f, set] = useState({ name: saved.name || '', pin: '', code: urlCode || saved.code || '', emoji: saved.emoji || EMOJIS[Math.floor(Math.random() * EMOJIS.length)] });
+  const [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const put = k => e => set({ ...f, [k]: e.target.value });
+  const go = async e => {
+    e.preventDefault(); setErr('');
+    const name = f.name.trim().replace(/\s+/g, ' ');
+    if (!name) return setErr('Enter your name.');
+    if (f.pin.length < 4) return setErr('Your PIN needs at least 4 characters.');
+    setBusy(true); save({ name, emoji: f.emoji, code: f.code.trim().toUpperCase() });
+    try { await enter(name, f.pin); } catch (x) {
+      setBusy(false);
+      setErr(/wrong-password|invalid-credential/.test(x.code) ? `"${name}" is already taken and this PIN does not match. Try your PIN again, or add your last name.`
+        : /too-many/.test(x.code) ? 'Too many tries. Wait a minute, then try again.'
+        : /operation-not-allowed|configuration-not-found/.test(x.code) ? 'Login is not switched on yet in Firebase (Email/Password).' : 'Could not connect. Check your internet and try again.');
+    }
+  };
+  return html`<${Shell}><form class="card stack" onSubmit=${go}>
+    <${Field} label="Your name"><input value=${f.name} onInput=${put('name')} maxlength="24" autocomplete="username" autofocus /><//>
+    <${Field} label="PIN" hint="Pick your own. You need it again if you change phones."><input type="password" value=${f.pin} onInput=${put('pin')} maxlength="40" autocomplete="current-password" /><//>
+    ${!urlCode && html`<${Field} label="Party code" hint="From your host. Setting up as the host? Leave it empty."><input class="code" value=${f.code} onInput=${put('code')} maxlength="8" autocapitalize="characters" autocomplete="off" /><//>`}
+    <fieldset class="faces"><legend>Your icon</legend>${EMOJIS.map(e => html`<button type="button" aria-label=${e} aria-pressed=${e === f.emoji} onClick=${() => set({ ...f, emoji: e })}>${e}</button>`)}</fieldset>
+    ${err && html`<p class="error" role="alert">${err}</p>`}
+    <button class="btn big" disabled=${busy}>${busy ? 'Joining…' : 'Join the party'}</button></form><//>`;
+}
+
+function Join({ uid }) {
+  const [code, setCode] = useState(urlCode || saved.code || ''), [name, setName] = useState(saved.name || ''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const go = async e => {
+    e?.preventDefault(); if (!code.trim() || !name.trim()) return;
+    setBusy(true); setErr(''); save({ name: name.trim(), code: code.trim().toUpperCase() });
+    try { await patch({ [`players/${uid}`]: profile(saved.code) }); } catch { setErr('That party code is not right. Ask your host.'); setBusy(false); }
+  };
+  useEffect(() => { go(); }, []);
+  return html`<${Shell}><form class="card stack" onSubmit=${go}>
+    <${Field} label="Your name"><input value=${name} onInput=${e => setName(e.target.value)} maxlength="24" /><//>
+    <${Field} label="Party code"><input class="code" value=${code} onInput=${e => setCode(e.target.value)} maxlength="8" autocapitalize="characters" autocomplete="off" /><//>
+    ${err && html`<p class="error" role="alert">${err}</p>`}
+    <button class="btn big" disabled=${busy}>${busy ? 'Joining…' : 'Join'}</button>
+    <button type="button" class="btn ghost" onClick=${logout}>Use another name</button></form><//>`;
+}
+
+const GAMES = [
+  { title: 'Quiz', emoji: '🧠', kind: 'quiz', seconds: 20, points: 10, speed: 5 },
+  { title: 'Guess the kid', emoji: '👶', kind: 'kid', seconds: 20, points: 10, speed: 0, limit: 0 },
+  { title: 'Guess the song', emoji: '🎵', kind: 'buzz', points: 10, wrong: 5 },
+  { title: 'Pictionary + charades', emoji: '🎨', kind: 'manual', by: 't', points: 10 },
+  { title: 'Sitting game', emoji: '🪑', kind: 'manual', by: 'p', points: 10 },
+  { title: 'Write 1 to 100', emoji: '🎲', kind: 'manual', by: 'p', points: 10 },
+];
+function Claim({ uid }) {
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    const code = Array.from(crypto.getRandomValues(new Uint8Array(5)), b => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
+    await run((async () => {
+      await patch({ [`hosts/${uid}`]: true });
+      const up = { 'secret/code': code, [`players/${uid}`]: { ...profile(code), hidden: true }, live: { screen: 'lobby' } };
+      GAMES.forEach((g, order) => { up[`activities/${newId()}`] = { ...g, order }; });
+      await patch(up);
+    })());
+    setBusy(false);
+  };
+  return html`<${Shell}><div class="card stack"><p>Nobody is hosting yet. The first person to press this button becomes the host.</p>
+    <button class="btn big" disabled=${busy} onClick=${go}>${busy ? 'Setting up…' : "I'm the host"}</button>
+    <button class="btn ghost" onClick=${logout}>I'm a guest, go back</button></div><//>`;
+}
+
+const useHash = () => { const [h, set] = useState(location.hash); useEffect(() => { const f = () => set(location.hash); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []); return h; };
+function Party({ uid }) {
+  const hosts = useDb('hosts'), me = useDb(`players/${uid}`), hash = useHash();
+  useAwake();
+  const isHost = !!hosts?.[uid], inside = isHost || !!me;
+  useEffect(() => inside ? trackOnline(uid) : undefined, [uid, inside]);
+  if (hosts === undefined || me === undefined) return html`<${Shell}><p class="center muted">Loading…</p><//>`;
+  if (!hosts) return html`<${Claim} uid=${uid} />`;
+  if (!inside) return html`<${Join} uid=${uid} />`;
+  if (hash === '#tv') return html`<${TV} isHost=${isHost} me=${me} />`;
+  if (isHost && hash !== '#play') return html`<${Host} uid=${uid} me=${me} />`;
+  return html`<${Player} uid=${uid} me=${me} isHost=${isHost} />`;
+}
+function App() {
+  const [user, set] = useState(undefined);
+  useEffect(() => configured ? onUser(set) : undefined, []);
+  if (!configured) return html`<${Shell}><div class="card"><p>Firebase is not connected yet. Follow the setup steps in README.md, then fill in js/config.js.</p></div><//>`;
+  if (user === undefined) return html`<${Shell}><p class="center muted">Loading…</p><//>`;
+  return user ? html`<${Party} key=${user.uid} uid=${user.uid} />` : html`<${Login} />`;
+}
+const root = document.getElementById('app'); root.textContent = '';
+render(html`<${App} /><${Overlay} />`, root);

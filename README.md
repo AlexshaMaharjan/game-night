@@ -1,0 +1,35 @@
+# Game Night
+
+A phone-based party game app. Everyone opens one link, logs in with a name and PIN, and plays. The host controls all screens and scores.
+
+- **Quiz and Guess the kid:** the host prepares questions, photos and answers. Players answer on their phones. Results appear when the timer ends, or earlier if the host ends it.
+- **Guess the song:** a buzzer on every phone. The host opens, locks or resets all of them at once.
+- **Any other game:** the host enters points by hand, per round, player or team.
+- **Privacy:** players see only their own points. The host sees everything.
+
+The site is plain HTML and JavaScript with no build step. GitHub Pages hosts it. Firebase handles logins, live data and photos.
+
+## Set up your own
+
+1. Create a project at [console.firebase.google.com](https://console.firebase.google.com). The free plan is enough.
+2. **Authentication > Sign-in method:** turn on Email/Password.
+3. **Realtime Database:** create a database in locked mode. Paste `database.rules.json` into the Rules tab and publish.
+4. **Project settings > Your apps:** add a web app and copy its values into `js/config.js`. They are meant to be public. The rules protect the data.
+5. Push to GitHub, then choose **Settings > Pages > Deploy from a branch > main**.
+6. Open the site yourself first, log in without a party code, and press **I'm the host**. The first person to do this becomes the host.
+
+Never commit photos, questions or answers. Add them in the app, where they are stored in Firebase.
+
+## On the night
+
+- Share the link or QR code from **Setup**.
+- Keep the host screen open during a question. It ends the question and gives out the points.
+- After a test round, use **Setup > Reset all points**.
+
+## Test
+
+`node --test tests/logic.test.mjs`
+
+To run against the Firebase emulator, start `firebase emulators:start --project demo-gamenight` and `python3 -m http.server 8080`, then open `http://localhost:8080/?emu`.
+
+Includes [htm/preact](https://github.com/developit/htm) (Apache-2.0) and [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT).

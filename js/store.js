@@ -1,0 +1,83 @@
+import { useState, useEffect } from '../vendor/preact-htm.js';
+import { firebaseConfig } from './config.js';
+const V = 'https://www.gstatic.com/firebasejs/13.5.1/';
+const [A, U, D] = await Promise.all(['app', 'auth', 'database'].map(m => import(`${V}firebase-${m}.js`)));
+
+// Local testing: http://localhost:8080/?emu uses the Firebase emulator, never the real project.
+const emu = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('emu');
+export const configured = emu || !!firebaseConfig.databaseURL;
+const app = configured && A.initializeApp(emu
+  ? { apiKey: 'demo', projectId: 'demo-gamenight', databaseURL: 'http://127.0.0.1:9000?ns=demo-gamenight-default-rtdb' }
+  : firebaseConfig);
+export const auth = configured && U.getAuth(app);
+const db = configured && D.getDatabase(app);
+if (emu) { U.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true }); D.connectDatabaseEmulator(db, '127.0.0.1', 9000); }
+
+export const { increment, serverTimestamp } = D;
+export const at = path => D.ref(db, path);
+export const read = async path => (await D.get(at(path))).val();
+export const write = (path, v) => D.set(at(path), v);
+export const patch = updates => D.update(at('/'), updates);
+export const newId = () => D.push(at('ids')).key;
+export const onUser = cb => U.onAuthStateChanged(auth, cb);
+export const logout = () => U.signOut(auth);
+
+let offset = 0;
+if (configured) D.onValue(at('.info/serverTimeOffset'), s => { offset = s.val() || 0; });
+export const now = () => Date.now() + offset;
+
+// undefined = still loading, null = nothing there
+const subs = new Map();
+export function useDb(path) {
+  const [, bump] = useState(0);
+  useEffect(() => {
+    if (!path) return;
+    let s = subs.get(path);
+    if (!s) {
+      s = { v: undefined, set: new Set() };
+      subs.set(path, s);
+      const tell = v => { s.v = v; s.set.forEach(f => f()); };
+      s.off = D.onValue(at(path), x => tell(x.val()), () => tell(null));
+    }
+    const f = () => bump(n => n + 1);
+    s.set.add(f); f();
+    return () => { s.set.delete(f); if (!s.set.size) { s.off(); subs.delete(path); } };
+  }, [path]);
+  return path ? subs.get(path)?.v : undefined;
+}
+
+export function useNow(ms = 250, active = true) {
+  const [, bump] = useState(0);
+  useEffect(() => { if (!active) return; const i = setInterval(() => bump(n => n + 1), ms); return () => clearInterval(i); }, [ms, active]);
+  return now();
+}
+
+const media = new Map();
+export function useMedia(id) {
+  const [src, set] = useState(media.get(id));
+  useEffect(() => {
+    let on = true;
+    set(media.get(id));
+    if (id && !media.has(id)) read(`media/${id}`).then(v => { if (v) media.set(id, v); if (on) set(v); }, () => {});
+    return () => { on = false; };
+  }, [id]);
+  return src;
+}
+export function trackOnline(uid) {
+  const mine = at(`online/${uid}`);
+  return D.onValue(at('.info/connected'), s => {
+    if (s.val()) D.onDisconnect(mine).remove().then(() => D.set(mine, true)).catch(() => {});
+  });
+}
+
+// Accounts are name + PIN. Firebase wants an email, so one is derived from the name; it is never mailed.
+export async function enter(name, pin) {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name.trim().toLowerCase().normalize('NFC'))));
+  const email = `p${[...bytes].slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('')}@gamenight.example.com`;
+  try {
+    await U.createUserWithEmailAndPassword(auth, email, `gn:${pin}`);
+  } catch (e) {
+    if (e.code !== 'auth/email-already-in-use') throw e;
+    await U.signInWithEmailAndPassword(auth, email, `gn:${pin}`);
+  }
+}

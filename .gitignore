@@ -1,0 +1,6 @@
+# Questions and photos: never publish these
+private/
+node_modules/
+.firebase/
+*-debug.log
+.DS_Store

@@ -1,0 +1,85 @@
+import { useState, useEffect } from '../vendor/preact-htm.js';
+import { html, Garland, Countdown, Timer, Prompt, Photo, Podium, LETTERS, signed, plural, toast } from './ui.js';
+import { useDb, useNow, write, serverTimestamp, logout } from './store.js';
+import { gameTotal, playerTotal, norm } from './logic.js';
+
+export function Player({ uid, me, isHost }) {
+  const live = useDb('live') || {}, scores = useDb(`scores/${uid}`), games = useDb('activities') || {}, teams = useDb('teams') || {};
+  const [tab, setTab] = useState('play');
+  useEffect(() => { setTab('play'); }, [live.qid, live.screen, live.buzz?.id]);
+  const total = playerTotal(scores), team = teams[me?.team], game = games[live.act];
+  return html`<div class="phone">
+    <header class="top"><span class="face">${me?.emoji}</span><div><b>${me?.name}</b>${team && html`<small style=${`color:${team.color}`}>${team.name}</small>`}</div>
+      <button class="total" onClick=${() => setTab('mine')} aria-label=${`Your total: ${total} points`}>${total}<small>pts</small></button></header><${Garland} />
+    <main>${tab === 'mine' ? html`<${MyScores} ...${{ uid, scores, games, total, isHost }} />`
+      : live.screen === 'quiz' ? html`<${Question} key=${live.qid + live.startsAt} ...${{ uid, live, scores, game }} />`
+      : live.screen === 'game' ? html`<${PhysicalGame} ...${{ uid, live, game, scores }} />`
+      : live.screen === 'podium' ? html`<${Podium} live=${live} /><p class="center">You finished with <b>${total} points</b>.</p>`
+      : html`<${Lobby} />`}</main>
+    <nav class="tabs"><button aria-current=${tab === 'play'} onClick=${() => setTab('play')}>🎮<span>Play</span></button>
+      <button aria-current=${tab === 'mine'} onClick=${() => setTab('mine')}>⭐<span>My scores</span></button>
+      ${isHost && html`<button onClick=${() => { location.hash = ''; }}>🎛️<span>Host</span></button>`}</nav></div>`;
+}
+
+function Lobby() {
+  const players = useDb('players') || {};
+  const list = Object.values(players).filter(p => !p.hidden);
+  return html`<div class="stage"><h1>You're in!</h1><p class="muted">Watch this screen. The next game starts here.</p>
+    <p><b>${plural(list.length, 'player')}</b> so far</p><ul class="crowd">${list.map(p => html`<li>${p.emoji} ${p.name}</li>`)}</ul></div>`;
+}
+
+function Question({ uid, live, scores, game }) {
+  const mine = useDb(`answers/${live.act}/${live.qid}/${uid}`);
+  const [text, setText] = useState(''), [find, setFind] = useState('');
+  const t = useNow(200, live.status === 'open');
+  const early = t < live.startsAt, over = live.status !== 'open' || t > live.endsAt;
+  const send = v => { if (mine || early || over || !v.trim()) return;
+    write(`answers/${live.act}/${live.qid}/${uid}`, { v: v.trim(), at: serverTimestamp() }).catch(() => toast('Too late, that answer did not count.')); };
+  if (live.status === 'reveal') {
+    const pts = scores?.[live.act]?.[live.qid] || 0, kind = pts > 0 ? 'right' : mine ? 'wrong' : 'none';
+    return html`<div class=${'result ' + kind} role="status"><span class="mark" aria-hidden="true">${{ right: '✓', wrong: '✕', none: '–' }[kind]}</span>
+      <h1>${{ right: 'Correct!', wrong: 'Not this time', none: 'No answer' }[kind]}</h1>
+      <p class="plus">${signed(pts)} points</p>
+      <div class="answer"><small>Correct answer</small><b>${live.correct}</b>${mine && kind !== 'right' && html`<small>You said: ${mine.v}</small>`}</div></div>`;
+  }
+  const many = live.type === 'person' && live.options?.length > 6;
+  const opts = (live.options || []).filter(o => !find || norm(o).includes(norm(find)));
+  return html`<div class="ask"><div class="row between muted"><span>${game?.emoji} ${game?.title}</span><span>${live.n} of ${live.total} · ${live.points} pts</span></div>
+    <${Countdown} live=${live} /><${Prompt} text=${live.prompt} />${live.img && html`<${Photo} id=${live.img} />`}
+    ${mine ? html`<div class="locked"><small>Your answer is in</small><b>${mine.v}</b><small>The result shows when time is up.</small></div>`
+      : over ? html`<div class="locked"><b>Time's up</b></div>`
+      : live.type === 'text' ? html`<form class="stack" onSubmit=${e => { e.preventDefault(); send(text); }}>
+          <input class="bigin" aria-label="Your answer" placeholder="Type your answer" maxlength="100" autocomplete="off" value=${text} onInput=${e => setText(e.target.value)} />
+          <button class="btn big" disabled=${early || !text.trim()}>Send answer</button></form>`
+      : html`${many && html`<input aria-label="Find a name" placeholder="Find a name" value=${find} onInput=${e => setFind(e.target.value)} />`}
+          <div class=${many ? 'tiles names' : 'tiles'}>${opts.map((o, i) => html`<button key=${o} class=${many ? 'tile' : 'tile c' + i % 6} disabled=${early} onClick=${() => send(o)}>${!many && html`<i>${LETTERS[i]}</i>`}<span>${o}</span></button>`)}</div>`}</div>`;
+}
+
+function PhysicalGame({ uid, live, game, scores }) {
+  const buzz = live.buzz, order = useDb(buzz ? `buzz/${buzz.id}` : null) || {}, players = useDb('players') || {};
+  const list = Object.entries(order).sort((a, b) => a[1] - b[1]).map(([id]) => id);
+  const place = list.indexOf(uid) + 1, out = buzz?.out?.[uid], first = list.find(id => !buzz?.out?.[id]);
+  const hit = () => { if (place || !buzz.open) return; navigator.vibrate?.(60); write(`buzz/${buzz.id}/${uid}`, serverTimestamp()).catch(() => toast('Too late, the buzzer is locked.')); };
+  const state = out ? 'out' : place ? 'hit' : buzz?.open ? 'ready' : 'shut';
+  return html`<div class="stage"><h1>${game?.emoji} ${game?.title}</h1><${Timer} timer=${live.timer} />
+    ${buzz && html`<button class=${'buzzer ' + state} disabled=${state !== 'ready'} onPointerDown=${hit} onClick=${hit}>${{ out: 'Wait for the next one', hit: place === 1 ? "You're first!" : `You're number ${place}`, ready: 'BUZZ', shut: 'Locked' }[state]}</button>
+      <p role="status">${first ? html`<b>${players[first]?.emoji} ${players[first]?.name}</b> answers` : buzz.open ? 'Buzz when you know it' : 'The host opens the buzzer'}</p>`}
+    ${!buzz && !live.timer && html`<p class="muted">Put your phone down and play. Your host adds the points.</p>`}
+    <p>You have <b>${gameTotal(scores?.[live.act])} points</b> in this game</p></div>`;
+}
+
+function MyScores({ uid, scores, games, total, isHost }) {
+  const labels = useDb('labels') || {};
+  const list = Object.entries(games).filter(([id]) => scores?.[id] || labels[id]).sort((a, b) => a[1].order - b[1].order);
+  return html`<div class="stack"><div class="sum"><small>Your total</small><b>${total}</b><small>Only you and the host can see this</small></div>
+    ${!list.length && html`<p class="center muted">No points yet. They appear here after each game.</p>`}
+    ${list.map(([id, g]) => html`<details class="card" key=${id} open=${list.length < 3}><summary><span>${g.emoji} ${g.title}</span><b>${gameTotal(scores?.[id])}</b></summary>
+      <ul class="lines">${Object.entries(labels[id] || {}).sort((a, b) => a[1].n - b[1].n).map(([q, l]) => html`<${QuizLine} key=${q} ...${{ uid, act: id, q, l, pts: scores?.[id]?.[q] || 0 }} />`)}
+        ${Object.entries(scores?.[id] || {}).filter(([s]) => !labels[id]?.[s]).map(([s, v]) => { const task = s.replace(/^tm_/, '');
+          return html`<li key=${s}><span>${g.tasks?.[task]?.title || 'Points from the host'}${s !== task ? ' (team)' : ''}</span><b>${signed(v)}</b></li>`; })}</ul></details>`)}
+    ${!isHost && html`<button class="btn ghost" onClick=${logout}>Log out</button>`}</div>`;
+}
+function QuizLine({ uid, act, q, l, pts }) {
+  const mine = useDb(`answers/${act}/${q}/${uid}`);
+  return html`<li><span class=${pts > 0 ? 'ok' : 'no'} aria-label=${pts > 0 ? 'Correct' : 'Wrong'}>${pts > 0 ? '✓' : '✕'}</span><span>${l.n}. ${l.prompt || 'Photo'}<small>${l.correct}${pts > 0 ? '' : mine ? ` · you said ${mine.v}` : ' · no answer'}</small></span><b>${signed(pts)}</b></li>`;
+}

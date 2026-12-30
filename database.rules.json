@@ -1,0 +1,93 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "hosts": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && (root.child('hosts').child(auth.uid).val() === true || (!root.child('hosts').exists() && $uid === auth.uid))",
+        ".validate": "newData.val() === true"
+      }
+    },
+    "secret": {
+      ".read": "auth != null && root.child('hosts').child(auth.uid).val() === true",
+      ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true"
+    },
+    "players": {
+      ".read": "auth != null && (root.child('hosts').child(auth.uid).val() === true || (root.child('secret/code').exists() && root.child('players').child(auth.uid).child('code').val() === root.child('secret/code').val()))",
+      ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true",
+      "$uid": {
+        ".read": "auth != null && $uid === auth.uid",
+        ".write": "auth != null && $uid === auth.uid && root.child('secret/code').exists() && newData.child('code').val() === root.child('secret/code').val() && newData.child('team').val() === data.child('team').val() && newData.child('hidden').val() === data.child('hidden').val()",
+        ".validate": "newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 24 && newData.child('emoji').isString() && newData.child('emoji').val().length <= 12"
+      }
+    },
+    "activities": {
+      ".read": "auth != null && (root.child('hosts').child(auth.uid).val() === true || (root.child('secret/code').exists() && root.child('players').child(auth.uid).child('code').val() === root.child('secret/code').val()))",
+      ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true"
+    },
+    "teams": {
+      ".read": "auth != null && (root.child('hosts').child(auth.uid).val() === true || (root.child('secret/code').exists() && root.child('players').child(auth.uid).child('code').val() === root.child('secret/code').val()))",
+      ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true"
+    },
+    "scores": {
+      ".read": "auth != null && root.child('hosts').child(auth.uid).val() === true",
+      ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true",
+      "$uid": {
+        ".read": "auth != null && $uid === auth.uid"
+      }
+    },
+    "live": {
+      ".read": "auth != null && (root.child('hosts').child(auth.uid).val() === true || (root.child('secret/code').exists() && root.child('players').child(auth.uid).child('code').val() === root.child('secret/code').val()))",
+      ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true"
+    },
+    "quiz": {
+      ".read": "auth != null && root.child('hosts').child(auth.uid).val() === true",
+      ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true"
+    },
+    "answers": {
+      ".read": "auth != null && root.child('hosts').child(auth.uid).val() === true",
+      ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true",
+      "$act": {
+        "$qid": {
+          "$uid": {
+            ".read": "auth != null && $uid === auth.uid",
+            ".write": "auth != null && (root.child('hosts').child(auth.uid).val() === true || (root.child('secret/code').exists() && root.child('players').child(auth.uid).child('code').val() === root.child('secret/code').val())) && $uid === auth.uid && !data.exists() && newData.exists() && root.child('live/act').val() === $act && root.child('live/qid').val() === $qid && root.child('live/status').val() === 'open' && now >= root.child('live/startsAt').val() - 1000 && now <= root.child('live/endsAt').val() + 1000",
+            ".validate": "newData.child('v').isString() && newData.child('v').val().length <= 120 && newData.child('at').val() === now"
+          }
+        }
+      }
+    },
+    "buzz": {
+      ".read": "auth != null && (root.child('hosts').child(auth.uid).val() === true || (root.child('secret/code').exists() && root.child('players').child(auth.uid).child('code').val() === root.child('secret/code').val()))",
+      ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true",
+      "$id": {
+        "$uid": {
+          ".write": "auth != null && (root.child('hosts').child(auth.uid).val() === true || (root.child('secret/code').exists() && root.child('players').child(auth.uid).child('code').val() === root.child('secret/code').val())) && $uid === auth.uid && !data.exists() && newData.exists() && root.child('live/buzz/id').val() === $id && root.child('live/buzz/open').val() === true",
+          ".validate": "newData.val() === now"
+        }
+      }
+    },
+    "online": {
+      ".read": "auth != null && (root.child('hosts').child(auth.uid).val() === true || (root.child('secret/code').exists() && root.child('players').child(auth.uid).child('code').val() === root.child('secret/code').val()))",
+      "$uid": {
+        ".write": "auth != null && $uid === auth.uid",
+        ".validate": "newData.val() === true"
+      }
+    },
+    "media": {
+      ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true",
+      "$id": {
+        ".read": "auth != null && (root.child('hosts').child(auth.uid).val() === true || (root.child('secret/code').exists() && root.child('players').child(auth.uid).child('code').val() === root.child('secret/code').val())) && (root.child('hosts').child(auth.uid).val() === true || root.child('live/img').val() === $id)"
+      }
+    },
+    "teamScores": {
+      ".read": "auth != null && root.child('hosts').child(auth.uid).val() === true",
+      ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true"
+    },
+    "labels": {
+      ".read": "auth != null && (root.child('hosts').child(auth.uid).val() === true || (root.child('secret/code').exists() && root.child('players').child(auth.uid).child('code').val() === root.child('secret/code').val()))",
+      ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true"
+    }
+  }
+}
