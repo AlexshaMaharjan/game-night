@@ -45,6 +45,11 @@ export const Seg = ({ value, options, onChange, label }) => html`<div class="seg
   ${options.map(([v, t]) => html`<button type="button" aria-pressed=${v === value} onClick=${() => onChange(v)}>${t}</button>`)}</div>`;
 export const Field = ({ label, hint, children }) => html`<label class="field"><span>${label}</span>${children}${hint && html`<small>${hint}</small>`}</label>`;
 
+export const PASSWORD_RULE = 'At least 10 characters, with letters and numbers.';
+export function NewPassword({ label = 'New password', value, onInput }) {
+  return html`<${Field} label=${label} hint=${PASSWORD_RULE}><input type="password" value=${value} onInput=${e => onInput(e.target.value)} maxlength="40" autocomplete="new-password" /><//>`;
+}
+
 export function Photo({ id, big }) {
   const src = useMedia(id);
   return html`<div class=${big ? 'photo big' : 'photo'}>${src ? html`<img src=${src} alt="Question photo" />` : html`<span class="muted">Loading photo…</span>`}</div>`;

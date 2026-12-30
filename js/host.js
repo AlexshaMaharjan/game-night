@@ -1,10 +1,10 @@
 import { createContext, useContext, useState, useEffect, useRef } from '../vendor/preact-htm.js';
-import { html, Garland, Modal, Field, Seg, Photo, Prompt, Countdown, Timer, QR, joinUrl, LETTERS, AVATARS, GAME_ICONS, Ico, IconPick, Stars, ask, toast, run, plural, signed } from './ui.js';
-import { useDb, patch, newId, now, logout, read } from './store.js';
+import { html, Garland, Modal, Field, Seg, Photo, Prompt, Countdown, Timer, QR, joinUrl, LETTERS, AVATARS, GAME_ICONS, Ico, IconPick, Stars, NewPassword, PASSWORD_RULE, ask, toast, run, plural, signed } from './ui.js';
+import { useDb, patch, newId, now, logout, changePassword, read } from './store.js';
 import { sorted, startQuestion, reveal } from './live.js';
 import { totals, ranking, isRight, correctText, problem, parseImport, shuffle, norm, gameTotal, peopleNames, waitingFor, secondsFor, timeText, int, fmt, autoScored, countedAll, progress, slotOf, liveKey, viewerMode, sameNames,
   koPoints, koNew, koRounds, koLeft, koOut, koWin, koRest, koBack, koSettle, koSetPoints, koScores, koDiff, byTap, ordinal, rkLeft, rkPoints, rkScores, rkUpdate,
-  byName, currentSet, slotSet, gameTeams, sideMap, matchWho, teamCount, teamSizes, sizesText, deal, teamVote, nightAll, nightTotal, teamStars, worthOf, turnsOf } from './logic.js';
+  byName, currentSet, slotSet, gameTeams, sideMap, matchWho, teamCount, teamSizes, sizesText, deal, teamVote, nightAll, nightTotal, teamStars, worthOf, turnsOf, strongPassword } from './logic.js';
 import { Preview } from './tv.js';
 import { iconOf } from './icons.js';
 
@@ -633,5 +633,20 @@ function Setup() {
     <section class="card stack"><h2>You</h2><label class="row"><input type="checkbox" checked=${!me?.hidden} onChange=${e => save({ [`players/${uid}/hidden`]: e.target.checked ? null : true })} />I'm playing too, include me in the scores</label>
       <button class="btn ghost" onClick=${() => { location.hash = '#play'; }}>Open my player view</button></section>
     <section class="card stack"><h2>Start fresh</h2><p>Everyone goes back to 0 points and every game starts from the beginning.</p><${NewNight} /></section>
+    <${HostLogin} name=${me?.name} />
     <button class="btn ghost" onClick=${logout}>Log out</button></div>`;
+}
+
+function HostLogin({ name }) {
+  const [old, setOld] = useState(''), [pw, setPw] = useState(''), [busy, setBusy] = useState(false), url = `${location.origin}${location.pathname}#host`;
+  const go = async e => {
+    e.preventDefault(); if (!strongPassword(pw)) return toast(PASSWORD_RULE);
+    setBusy(true);
+    try { await changePassword(pw, old); setOld(''); setPw(''); toast('Your new password is saved'); } catch (x) { toast(/password|credential/.test(x.code) ? 'Your current password is not right.' : 'That did not save. Try again in a minute.'); }
+    setBusy(false);
+  };
+  return html`<section class="card stack"><h2>Host login</h2><p>Open the host page on any phone or laptop: choose <b>Host</b> on the start page and log in as <b>${name}</b>.</p>
+    <button class="btn ghost" onClick=${() => navigator.clipboard.writeText(url).then(() => toast('Link copied'), () => toast(url))}>Copy host link</button>
+    <details><summary>Change password</summary><form class="stack" onSubmit=${go}><${Field} label="Current password"><input type="password" value=${old} onInput=${e => setOld(e.target.value)} maxlength="40" autocomplete="current-password" /><//>
+      <${NewPassword} value=${pw} onInput=${setPw} /><button class="btn" disabled=${busy || !old || !pw}>Save new password</button></form></details></section>`;
 }

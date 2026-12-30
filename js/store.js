@@ -88,6 +88,15 @@ export async function enter(name, pin) {
     await U.signInWithEmailAndPassword(auth, email, `gn:${pin}`);
   }
 }
+// Hosts only ever sign in here. A typing mistake must not create a new account.
+export async function enterHost(name, password) {
+  await U.signInWithEmailAndPassword(auth, await emailFor(name), `gn:${password}`);
+  Object.assign(typed, { name, pin: password });
+}
+export async function changePassword(next, current) {
+  if (current !== undefined) await U.signInWithEmailAndPassword(auth, auth.currentUser.email, `gn:${current}`);
+  await U.updatePassword(auth.currentUser, `gn:${next}`);
+}
 // For people who were already logged in before PINs were saved.
 export async function confirmPin(uid, name, pin) {
   await U.signInWithEmailAndPassword(auth, auth.currentUser.email, `gn:${pin}`);

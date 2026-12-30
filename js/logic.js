@@ -1,5 +1,7 @@
 // Pure helpers: no Firebase, no DOM. Covered by tests/logic.test.mjs.
 
+// A host sees every answer, score and PIN, so a short PIN is not enough for a host.
+export const strongPassword = p => p.length >= 10 && /\p{L}/u.test(p) && /\d/.test(p);
 export const norm = s => String(s ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   .replace(/&/g, ' and ').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim().replace(/^(the|a|an) /, '');
 

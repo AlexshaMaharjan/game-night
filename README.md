@@ -22,7 +22,7 @@ The site is plain HTML and JavaScript with no build step. GitHub Pages hosts it.
 3. **Realtime Database:** create a database in locked mode. Paste `database.rules.json` into the Rules tab and publish.
 4. **Project settings > Your apps:** add a web app and copy its values into `js/config.js`. They are meant to be public. The rules protect the data.
 5. Push to GitHub, then choose **Settings > Pages > Deploy from a branch > main**.
-6. Open the site yourself first, log in without a party code, and press **I'm the host**. The first person to do this becomes the host.
+6. Open the site yourself first, log in without a party code, and press **I'm the host**. The first person to do this becomes the host. Host passwords need at least 10 characters with letters and numbers. After that, choose **Host** on the start page to log in on any device.
 
 Never commit photos, questions or answers. Add them in the app, where they are stored in Firebase.
 

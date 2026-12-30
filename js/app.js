@@ -1,7 +1,8 @@
 import { render, useState, useEffect, useRef } from '../vendor/preact-htm.js';
-import { html, Overlay, Garland, Field, AVATARS, IconPick, run, useAwake } from './ui.js';
-import { configured, onUser, useDb, enter, logout, patch, newId, trackOnline, typed, write } from './store.js';
+import { html, Overlay, Garland, Field, Seg, AVATARS, IconPick, NewPassword, PASSWORD_RULE, toast, run, useAwake } from './ui.js';
+import { configured, onUser, useDb, enter, enterHost, changePassword, logout, patch, newId, trackOnline, typed, write } from './store.js';
 import { iconOf } from './icons.js';
+import { strongPassword } from './logic.js';
 import { Player } from './player.js';
 import { Host } from './host.js';
 import { TV } from './tv.js';
@@ -18,6 +19,22 @@ function Login() {
   const [f, set] = useState({ name: saved.name || '', pin: '', code: urlCode || saved.code || '', emoji: saved.emoji ? iconOf(saved.emoji) : '' });
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const put = k => e => set({ ...f, [k]: e.target.value });
+  const [host, setHost] = useState(location.hash === '#host');
+  const goHost = async e => {
+    e.preventDefault(); setErr('');
+    if (!f.name.trim() || !f.pin) return setErr('Enter your username and password.');
+    setBusy(true);
+    try { await enterHost(f.name, f.pin); } catch (x) {
+      setBusy(false);
+      setErr(/too-many/.test(x.code) ? 'Too many tries. Wait a minute, then try again.' : /network/.test(x.code) ? 'Could not connect. Check your internet and try again.' : 'That username or password is not right.');
+    }
+  };
+  const who = html`<${Seg} label="Log in as" value=${host ? 'h' : 'p'} onChange=${v => { setHost(v === 'h'); setErr(''); set({ ...f, name: v === 'h' ? '' : saved.name || '', pin: '' }); }} options=${[['p', 'Player'], ['h', 'Host']]} />`;
+  if (host) return html`<${Shell}><form class="card stack" onSubmit=${goHost}>${who}
+    <${Field} label="Username"><input value=${f.name} onInput=${put('name')} maxlength="24" autocomplete="username" autocapitalize="none" /><//>
+    <${Field} label="Password"><input type="password" value=${f.pin} onInput=${put('pin')} maxlength="40" autocomplete="current-password" /><//>
+    ${err && html`<p class="error" role="alert">${err}</p>`}
+    <button class="btn big" disabled=${busy}>${busy ? 'Opening…' : 'Open the host page'}</button></form><//>`;
   const go = async e => {
     e.preventDefault(); setErr('');
     const name = f.name.trim().replace(/\s+/g, ' ');
@@ -32,7 +49,7 @@ function Login() {
         : /operation-not-allowed|configuration-not-found/.test(x.code) ? 'Login is not switched on yet in Firebase (Email/Password).' : 'Could not connect. Check your internet and try again.');
     }
   };
-  return html`<${Shell}><form class="card stack" onSubmit=${go}>
+  return html`<${Shell}><form class="card stack" onSubmit=${go}>${who}
     <${Field} label="Your name"><input value=${f.name} onInput=${put('name')} maxlength="24" autocomplete="username" autofocus /><//>
     <${Field} label="PIN" hint="You need it again on another phone. The host can see it, so don't use a PIN from your bank or phone."><input type="password" value=${f.pin} onInput=${put('pin')} maxlength="40" autocomplete="current-password" /><//>
     ${!urlCode && html`<${Field} label="Party code" hint="From your host. Setting up as the host? Leave it empty."><input class="code" value=${f.code} onInput=${put('code')} maxlength="8" autocapitalize="characters" autocomplete="off" /><//>`}
@@ -68,9 +85,11 @@ const GAMES = [
   { title: 'Write 1 to 100', emoji: 'dice', kind: 'rank', start: 0, step: 5 },
 ];
 function Claim({ uid }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false), [pw, setPw] = useState(''), weak = !strongPassword(typed.pin || '');
   const go = async () => {
+    if (weak && !strongPassword(pw)) return toast(PASSWORD_RULE);
     setBusy(true);
+    if (weak) { try { await changePassword(pw); typed.pin = pw; } catch { setBusy(false); return toast('That did not save. Log out, log in again and retry.'); } }
     const code = Array.from(crypto.getRandomValues(new Uint8Array(5)), b => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
     await run((async () => {
       await patch({ [`hosts/${uid}`]: true });
@@ -81,8 +100,22 @@ function Claim({ uid }) {
     setBusy(false);
   };
   return html`<${Shell}><div class="card stack"><p>Nobody is hosting yet. The first person to press this button becomes the host.</p>
+    ${weak && html`<${NewPassword} label="Choose a host password" value=${pw} onInput=${setPw} />`}
     <button class="btn big" disabled=${busy} onClick=${go}>${busy ? 'Setting up…' : "I'm the host"}</button>
     <button class="btn ghost" onClick=${logout}>I'm a guest, go back</button></div><//>`;
+}
+
+// A co-host keeps their name but needs a real password the next time they log in.
+function Stronger({ uid, onDone }) {
+  const [pw, setPw] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const go = async e => {
+    e.preventDefault(); if (!strongPassword(pw)) return setErr(PASSWORD_RULE);
+    setBusy(true); setErr('');
+    try { await changePassword(pw); typed.pin = ''; await write(`logins/${uid}`, null).catch(() => {}); onDone(); } catch { setErr('That did not save. Log out, log in again and retry.'); setBusy(false); }
+  };
+  return html`<${Shell}><form class="card stack" onSubmit=${go}><p>Hosts can see every answer, score and PIN, so your short PIN is not enough. Choose a password. Your name stays the same.</p>
+    <${NewPassword} value=${pw} onInput=${setPw} />${err && html`<p class="error" role="alert">${err}</p>`}
+    <button class="btn big" disabled=${busy}>Save password</button><button type="button" class="btn ghost" onClick=${logout}>Log out</button></form><//>`;
 }
 
 const useHash = () => { const [h, set] = useState(location.hash); useEffect(() => { const f = () => set(location.hash); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []); return h; };
@@ -90,7 +123,7 @@ function Party({ uid }) {
   const hosts = useDb('hosts'), me = useDb(`players/${uid}`), hash = useHash();
   useAwake();
   const isHost = !!hosts?.[uid], inside = isHost || !!me;
-  const wasIn = useRef(false);
+  const wasIn = useRef(false), [, again] = useState(0);
   if (inside) wasIn.current = true; else if (me === null && wasIn.current) { wasIn.current = false; save({ removed: uid }); }
   // Saved for the host only, in case somebody forgets it. A host's own PIN is never stored.
   useEffect(() => { if (me && hosts && !isHost && typed.pin) { const { name, pin } = typed; write(`logins/${uid}`, { name, pin }).then(() => { typed.pin = ''; }, () => {}); } }, [uid, !!me, !!hosts, isHost]);
@@ -100,6 +133,7 @@ function Party({ uid }) {
   if (hosts === undefined || me === undefined) return html`<${Shell}><p class="center muted">Loading…</p><//>`;
   if (!hosts) return html`<${Claim} uid=${uid} />`;
   if (!inside) return html`<${Join} uid=${uid} />`;
+  if (isHost && typed.pin && !strongPassword(typed.pin)) return html`<${Stronger} uid=${uid} onDone=${() => again(1)} />`;
   return html`${isHost && html`<${LiveDriver} /><${StarKeeper} />`}${hash === '#tv' ? html`<${TV} me=${me} isHost=${isHost} />`
     : isHost && hash !== '#play' ? html`<${Host} uid=${uid} me=${me} />` : html`<${Player} uid=${uid} me=${me} isHost=${isHost} />`}`;
 }

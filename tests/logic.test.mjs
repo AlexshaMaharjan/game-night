@@ -155,3 +155,4 @@ test('stars of the night: host corrections, bonus, uncounted rounds, plain point
   assert.deepEqual(L.nightAll({ ...x, plain: true, fix: { a: { r: 7, bonus: 2 } } }), { a: { r: 5, q: 4, bonus: 2 }, b: {} });
   assert.deepEqual(L.teamStars({ a: { team: 't' }, b: { team: 't' } }, { t: {} }, { a: { r: 60 }, b: { r: 20 } }), { t: 40 });
 });
+test('host passwords need length, letters and numbers', () => { for (const p of ['1234', 'hostpassword', '1234567890', 'short1']) assert(!L.strongPassword(p), p); for (const p of ['lamplight2027', 'नमस्तेसाथी123']) assert(L.strongPassword(p), p); });
