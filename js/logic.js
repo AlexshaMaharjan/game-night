@@ -121,4 +121,82 @@ export function parseImport(text) {
   return { good, bad };
 }
 
+// Rounds, songs and questions the host marked "does not count". Points stay stored but leave every total.
+export const slotOf = s => s.replace(/^tm_/, '');
+export const counted = (acts, games) => Object.fromEntries(Object.entries(acts || {}).map(([act, slots]) => {
+  const skip = games?.[act]?.skip;
+  return [act, skip ? Object.fromEntries(Object.entries(slots).filter(([s]) => !skip[slotOf(s)])) : slots];
+}));
+export const countedAll = (all, games) => Object.fromEntries(Object.entries(all || {}).map(([who, acts]) => [who, counted(acts, games)]));
+
+// How far a game is. Questions count once their result was shown, rounds once somebody has points or the host moved on.
+export const autoScored = g => g.kind === 'quiz' || g.kind === 'kid';
+export function progress(id, g, { quiz, labels, scores, teamScores } = {}) {
+  let ids, isPlayed;
+  if (autoScored(g)) { ids = Object.keys(quiz?.[id] || {}); isPlayed = q => !!labels?.[id]?.[q]; }
+  else {
+    const used = new Set();
+    for (const all of [scores, teamScores]) for (const who in all || {}) for (const s in all[who]?.[id] || {}) used.add(slotOf(s));
+    ids = Object.keys(g.tasks || {}); isPlayed = t => !!(g.tasks[t].played || g.tasks[t].done || g.tasks[t].rounds || used.has(t));
+  }
+  const played = ids.filter(isPlayed).length, total = ids.length;
+  return { played, total, finished: g.finished ?? (autoScored(g) && total > 0 && played >= total) };
+}
+
+// The viewer goes back to the running game by itself as soon as the host starts something new.
+export const liveKey = l => [l?.screen, l?.act, l?.qid, l?.startsAt, l?.buzz?.id].map(x => x ?? '').join('/');
+export const viewerMode = (viewer, live) => viewer?.show && viewer.key === liveKey(live) ? viewer.show : 'live';
+
+export function sameNames(players) {
+  const seen = new Map(), twice = new Set();
+  for (const [id, p] of Object.entries(players || {})) {
+    const k = norm(p.name) || p.name;
+    if (seen.has(k)) { twice.add(id); twice.add(seen.get(k)); } else seen.set(k, id);
+  }
+  return twice;
+}
+
+// Knockout. One match = { title, order, start, step, rounds: {r1: {n, points, own}}, out: {player: 'r1' or 'none'}, winner, winPoints, done }.
+// Out in round 1 gives `start`, every later round `step` more, and the winner gets one step more than the last round.
+export const koPoints = (t, n) => int((t.start ?? 0) + (t.step ?? 5) * (n - 1));
+export const koNew = (g, n) => ({ title: `Game ${n}`, order: n, start: g.start ?? 0, step: g.step ?? 5 });
+export const koRounds = t => Object.entries(t.rounds || {}).map(([id, r]) => ({ id, ...r })).sort((a, b) => a.n - b.n);
+export const koLeft = (t, players) => t.done ? [] : Object.entries(players || {}).filter(([id, p]) => !p.hidden && !t.out?.[id])
+  .sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([id]) => id);
+export function koOut(t, ids, points) {
+  const n = koRounds(t).length + 1, id = `r${n}`, out = { ...t.out };
+  ids.forEach(p => { out[p] = id; });
+  return { ...t, out, rounds: { ...t.rounds, [id]: { n, points, ...(points === koPoints(t, n) ? {} : { own: true }) } } };
+}
+export const koWin = (t, id) => ({ ...t, winner: id, winPoints: koPoints(t, koRounds(t).length + 1), done: true });
+export const koRest = (t, ids) => ({ ...t, out: { ...t.out, ...Object.fromEntries(ids.map(p => [p, 'none'])) } });
+export function koBack(t, id) {
+  const { winner, winPoints, winOwn, done, ...rest } = t, out = { ...t.out }, rounds = { ...t.rounds };
+  delete out[id];
+  for (const r of koRounds(t).reverse()) { if (Object.values(out).includes(r.id)) break; delete rounds[r.id]; } // empty last rounds are played again
+  return { ...rest, out, rounds };
+}
+export function koSettle(t, change) {
+  const next = { ...t, ...change, rounds: {} };
+  for (const { id, ...r } of koRounds(t)) next.rounds[id] = r.own ? r : { ...r, points: koPoints(next, r.n) };
+  if (t.winner && !t.winOwn) next.winPoints = koPoints(next, koRounds(t).length + 1);
+  return next;
+}
+export const koSetPoints = (t, id, points) => id === 'win' ? { ...t, winPoints: points, winOwn: true } : { ...t, rounds: { ...t.rounds, [id]: { ...t.rounds[id], points, own: true } } };
+export function koScores(t) {
+  const s = {};
+  for (const [p, r] of Object.entries(t?.out || {})) if (t.rounds?.[r]) s[p] = t.rounds[r].points;
+  if (t?.winner) s[t.winner] = t.winPoints || 0;
+  return s;
+}
+// Only touches scores that change. A number the host typed for one person is kept, unless that person is back in.
+export function koDiff(old, next, current) {
+  const a = koScores(old), b = koScores(next), up = {};
+  for (const p of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (a[p] === b[p]) continue;
+    if (b[p] === undefined) up[p] = null; else if ((current(p) || 0) === (a[p] || 0)) up[p] = b[p] || null;
+  }
+  return up;
+}
+
 export const emojiOnly = s => /\p{Extended_Pictographic}/u.test(s || '') && !/[\p{L}\p{N}]/u.test(s);

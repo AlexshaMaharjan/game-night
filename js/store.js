@@ -73,13 +73,24 @@ export function trackOnline(uid) {
 }
 
 // Accounts are name + PIN. Firebase wants an email, so one is derived from the name; it is never mailed.
-export async function enter(name, pin) {
+async function emailFor(name) {
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(name.trim().toLowerCase().normalize('NFC'))));
-  const email = `p${[...bytes].slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('')}@gamenight.example.com`;
+  return `p${[...bytes].slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('')}@gamenight.example.com`;
+}
+export const typed = {}; // name and PIN of this login, until they are saved for the host
+export async function enter(name, pin) {
+  const email = await emailFor(name);
+  Object.assign(typed, { name, pin });
   try {
     await U.createUserWithEmailAndPassword(auth, email, `gn:${pin}`);
   } catch (e) {
     if (e.code !== 'auth/email-already-in-use') throw e;
     await U.signInWithEmailAndPassword(auth, email, `gn:${pin}`);
   }
+}
+// For people who were already logged in before PINs were saved.
+export async function confirmPin(uid, name, pin) {
+  await U.signInWithEmailAndPassword(auth, auth.currentUser.email, `gn:${pin}`);
+  const known = await emailFor(name) === auth.currentUser.email;
+  await write(`logins/${uid}`, { name: known ? name : `${name} (or an earlier name)`.slice(0, 60), pin });
 }

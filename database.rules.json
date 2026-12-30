@@ -91,6 +91,28 @@
     "labels": {
       ".read": "auth != null && (root.child('hosts').child(auth.uid).val() === true || (root.child('secret/code').exists() && root.child('players').child(auth.uid).child('code').val() === root.child('secret/code').val()))",
       ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true"
+    },
+    "viewer": {
+      ".read": "auth != null && (root.child('hosts').child(auth.uid).val() === true || (root.child('secret/code').exists() && root.child('players').child(auth.uid).child('code').val() === root.child('secret/code').val()))",
+      ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true"
+    },
+    "logins": {
+      ".read": "auth != null && root.child('hosts').child(auth.uid).val() === true",
+      ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true",
+      "$uid": {
+        ".read": "auth != null && $uid === auth.uid",
+        ".write": "auth != null && $uid === auth.uid && root.child('secret/code').exists() && root.child('players').child(auth.uid).child('code').val() === root.child('secret/code').val() && newData.exists()",
+        ".validate": "newData.hasChildren(['name', 'pin'])",
+        "name": {
+          ".validate": "newData.isString() && newData.val().length <= 60"
+        },
+        "pin": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
     }
   }
 }

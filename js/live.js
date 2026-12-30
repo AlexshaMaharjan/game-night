@@ -8,7 +8,7 @@ export const sorted = map => Object.entries(map || {}).map(([id, x]) => ({ id, .
 export async function startQuestion(act, game, qid, quiz, roster, scores) {
   const list = sorted(quiz), q = quiz[qid], seconds = secondsFor(q, game);
   const options = q.type === 'choice' ? q.options.filter(Boolean) : q.type === 'person' ? nameOptions(roster, q.answer, game.limit) : null;
-  const up = { [`answers/${act}/${qid}`]: null, [`labels/${act}/${qid}`]: null };
+  const up = { [`answers/${act}/${qid}`]: null, [`labels/${act}/${qid}`]: null, [`activities/${act}/skip/${qid}`]: null };
   for (const p in scores || {}) if (scores[p][act]?.[qid] !== undefined) up[`scores/${p}/${act}/${qid}`] = null;
   const startsAt = now() + 3000;
   up.live = { screen: 'quiz', act, qid, n: list.findIndex(x => x.id === qid) + 1, total: list.length, type: q.type, prompt: q.prompt || '', img: q.img || null,
@@ -21,6 +21,7 @@ export async function reveal(live) {
   const { act, qid } = live;
   await patch({ 'live/status': 'locked' });
   const [answers, q, game] = await Promise.all([read(`answers/${act}/${qid}`), read(`quiz/${act}/${qid}`), read(`activities/${act}`)]);
+  if (!q || !game) return patch({ live: { screen: 'lobby' } }); // deleted while it was open
   const correct = correctText(q), dist = (live.options || []).map(() => 0), up = {};
   let right = 0;
   for (const [uid, a] of Object.entries(answers || {})) {

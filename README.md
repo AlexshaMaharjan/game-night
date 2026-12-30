@@ -4,8 +4,11 @@ A phone-based party game app. Everyone opens one link, logs in with a name and P
 
 - **Quiz and Guess the kid:** the host prepares questions, photos and answers. Players answer on their phones. Results appear when the timer ends, or earlier if the host ends it.
 - **Guess the song:** a buzzer on every phone. The host opens, locks or resets all of them at once.
+- **Knockout games** (such as the sitting game): the host taps who is out. Points climb by themselves each round, and every number can be changed.
 - **Any other game:** the host enters points by hand, per round, player or team.
-- **Privacy:** players see only their own points. The host sees everything.
+- **Presenter mode:** the host sees the controls and a preview, while the viewer on the TV shows the game, the progress or the leaderboard.
+- **Privacy:** phones show only a player's own points. The leaderboard appears on the viewer only when the host picks it.
+- **PINs:** login names and PINs are stored where only hosts can read them, so the host can help someone who forgot theirs. Tell players not to reuse an important PIN.
 
 The site is plain HTML and JavaScript with no build step. GitHub Pages hosts it. Firebase handles logins, live data and photos.
 
@@ -24,6 +27,7 @@ Never commit photos, questions or answers. Add them in the app, where they are s
 
 - Share the link or QR code from **Setup**.
 - Keep the host screen open during a question. It ends the question and gives out the points.
+- If a round went wrong, use **Don't count** or **Redo**. To repeat a whole game, use **Play again**.
 - After a test round, use **Setup > Reset all points**.
 
 ## Test

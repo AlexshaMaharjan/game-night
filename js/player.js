@@ -1,31 +1,40 @@
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { html, Garland, Countdown, Timer, Prompt, Photo, Podium, LETTERS, signed, plural, toast } from './ui.js';
-import { useDb, useNow, write, serverTimestamp, logout } from './store.js';
-import { gameTotal, playerTotal, norm, fmt } from './logic.js';
+import { useDb, useNow, write, serverTimestamp, logout, confirmPin, typed } from './store.js';
+import { gameTotal, playerTotal, norm, fmt, counted, slotOf, koRounds, koScores } from './logic.js';
 
 export function Player({ uid, me, isHost }) {
   const live = useDb('live') || {}, scores = useDb(`scores/${uid}`), games = useDb('activities') || {}, teams = useDb('teams') || {};
   const [tab, setTab] = useState('play');
   useEffect(() => { setTab('play'); }, [live.qid, live.screen, live.buzz?.id]);
-  const total = playerTotal(scores), team = teams[me?.team], game = games[live.act];
+  const valid = counted(scores, games), total = playerTotal(valid), team = teams[me?.team], game = games[live.act];
   return html`<div class="phone">
     <header class="top"><span class="face">${me?.emoji}</span><div><b>${me?.name}</b>${team && html`<small style=${`color:${team.color}`}>${team.name}</small>`}</div>
       <button class="total" onClick=${() => setTab('mine')} aria-label=${`Your total: ${total} points`}>${fmt(total)}<small>pts</small></button></header><${Garland} />
-    <main>${tab === 'mine' ? html`<${MyScores} ...${{ uid, scores, games, total, isHost }} />`
+    <main>${tab === 'mine' ? html`<${MyScores} ...${{ uid, me, scores, valid, games, total, isHost }} />`
       : live.screen === 'quiz' ? html`<${Question} key=${live.qid + live.startsAt} ...${{ uid, live, scores, game }} />`
-      : live.screen === 'game' ? html`<${PhysicalGame} ...${{ uid, live, game, scores }} />`
+      : live.screen === 'game' ? html`<${PhysicalGame} ...${{ uid, live, game, scores: valid }} />`
       : live.screen === 'podium' ? html`<${Podium} live=${live} /><p class="center">You finished with <b>${fmt(total)} points</b>.</p>`
-      : html`<${Lobby} />`}</main>
+      : html`<${Lobby} ...${{ uid, me, isHost }} />`}</main>
     <nav class="tabs"><button aria-current=${tab === 'play'} onClick=${() => setTab('play')}>🎮<span>Play</span></button>
       <button aria-current=${tab === 'mine'} onClick=${() => setTab('mine')}>⭐<span>My scores</span></button>
       ${isHost && html`<button onClick=${() => { location.hash = ''; }}>🎛️<span>Host</span></button>`}</nav></div>`;
 }
 
-function Lobby() {
+// Only for people who logged in before PINs were saved. Everyone else never sees this.
+function PinCheck({ uid, me, isHost }) {
+  const saved = useDb(isHost ? null : `logins/${uid}`), [pin, setPin] = useState(''), [err, setErr] = useState('');
+  if (isHost || !me || saved !== null || typed.pin) return null;
+  const go = async e => { e.preventDefault(); setErr(''); try { await confirmPin(uid, me.name, pin); toast('Saved'); } catch (x) { setErr(/password|credential/.test(x.code) ? 'That is not your PIN.' : 'That did not save. Try again in a minute.'); } };
+  return html`<form class="card stack pincheck" onSubmit=${go}><label class="field"><span>Type your PIN once</span><input type="password" value=${pin} onInput=${e => setPin(e.target.value)} maxlength="40" autocomplete="current-password" /><small>The host will see it and can tell you if you forget it.</small></label>
+    ${err && html`<p class="error" role="alert">${err}</p>`}<button class="btn" disabled=${pin.length < 4}>Save</button></form>`;
+}
+
+function Lobby(who) {
   const players = useDb('players') || {};
   const list = Object.values(players).filter(p => !p.hidden);
   return html`<div class="stage"><h1>You're in!</h1><p class="muted">Watch this screen. The next game starts here.</p>
-    <p><b>${plural(list.length, 'player')}</b> so far</p><ul class="crowd">${list.map(p => html`<li>${p.emoji} ${p.name}</li>`)}</ul></div>`;
+    <p><b>${plural(list.length, 'player')}</b> so far</p><ul class="crowd">${list.map(p => html`<li>${p.emoji} ${p.name}</li>`)}</ul><${PinCheck} ...${who} /></div>`;
 }
 
 function Question({ uid, live, scores, game }) {
@@ -39,7 +48,7 @@ function Question({ uid, live, scores, game }) {
     const pts = scores?.[live.act]?.[live.qid] || 0, kind = pts > 0 ? 'right' : mine ? 'wrong' : 'none';
     return html`<div class=${'result ' + kind} role="status"><span class="mark" aria-hidden="true">${{ right: '✓', wrong: '✕', none: '–' }[kind]}</span>
       <h1>${{ right: 'Correct!', wrong: 'Not this time', none: 'No answer' }[kind]}</h1>
-      <p class="plus">${signed(pts)} points</p>
+      <p class="plus">${signed(pts)} points${game?.skip?.[live.qid] ? ', but this question does not count' : ''}</p>
       <div class="answer"><small>Correct answer</small><b>${live.correct}</b>${mine && kind !== 'right' && html`<small>You said: ${mine.v}</small>`}</div></div>`;
   }
   const many = live.type === 'person' && live.options?.length > 6;
@@ -64,22 +73,33 @@ function PhysicalGame({ uid, live, game, scores }) {
   return html`<div class="stage"><h1>${game?.emoji} ${game?.title}</h1><${Timer} timer=${live.timer} />
     ${buzz && html`<button class=${'buzzer ' + state} disabled=${state !== 'ready'} onPointerDown=${hit} onClick=${hit}>${{ out: 'Wait for the next one', hit: place === 1 ? "You're first!" : `You're number ${place}`, ready: 'BUZZ', shut: 'Locked' }[state]}</button>
       <p role="status">${first ? html`<b>${players[first]?.emoji} ${players[first]?.name}</b> answers` : buzz.open ? 'Buzz when you know it' : 'The host opens the buzzer'}</p>`}
-    ${!buzz && !live.timer && html`<p class="muted">Put your phone down and play. Your host adds the points.</p>`}
+    ${game?.kind === 'out' && html`<${Standing} ...${{ uid, game }} />`}
+    ${!buzz && !live.timer && game?.kind !== 'out' && html`<p class="muted">Put your phone down and play. Your host adds the points.</p>`}
     <p>You have <b>${fmt(gameTotal(scores?.[live.act]))} points</b> in this game</p></div>`;
 }
 
-function MyScores({ uid, scores, games, total, isHost }) {
+function Standing({ uid, game }) {
+  const t = game.tasks?.[game.cur], round = t?.out?.[uid], n = koRounds(t || {}).length + 1;
+  const [big, small, kind] = t?.winner === uid ? ['You won!', 'Everyone else is out.', 'right']
+    : round === 'none' ? ['You sit this one out', 'You can play in the next game.', 'none']
+    : round ? [`Out in round ${t.rounds?.[round]?.n}`, `${signed(koScores(t)[uid] || 0)} points for this round`, 'none']
+    : t?.done ? ['This game is over', '', 'none'] : ["You're still in", `Round ${n}`, 'right'];
+  return html`<div class=${'standing ' + kind} role="status"><b>${big}</b><span>${small}</span></div>`;
+}
+
+function MyScores({ uid, me, scores, valid, games, total, isHost }) {
   const labels = useDb('labels') || {};
   const list = Object.entries(games).filter(([id]) => scores?.[id] || labels[id]).sort((a, b) => a[1].order - b[1].order);
   return html`<div class="stack"><div class="sum"><small>Your total</small><b style=${`font-size:min(4.2rem, ${150 / fmt(total).length}vw)`}>${fmt(total)}</b><small>Only you and the host can see this</small></div>
     ${!list.length && html`<p class="center muted">No points yet. They appear here after each game.</p>`}
-    ${list.map(([id, g]) => html`<details class="card" key=${id} open=${list.length < 3}><summary><span>${g.emoji} ${g.title}</span><b>${fmt(gameTotal(scores?.[id]))}</b></summary>
-      <ul class="lines">${Object.entries(labels[id] || {}).sort((a, b) => a[1].n - b[1].n).map(([q, l]) => html`<${QuizLine} key=${q} ...${{ uid, act: id, q, l, pts: scores?.[id]?.[q] || 0 }} />`)}
-        ${Object.entries(scores?.[id] || {}).filter(([s]) => !labels[id]?.[s]).map(([s, v]) => { const task = s.replace(/^tm_/, '');
-          return html`<li key=${s}><span>${g.tasks?.[task]?.title || 'Points from the host'}${s !== task ? ' (team)' : ''}</span><b>${signed(v)}</b></li>`; })}</ul></details>`)}
+    ${list.map(([id, g]) => html`<details class="card" key=${id} open=${list.length < 3}><summary><span>${g.emoji} ${g.title}</span><b>${fmt(gameTotal(valid[id]))}</b></summary>
+      <ul class="lines">${Object.entries(labels[id] || {}).sort((a, b) => a[1].n - b[1].n).map(([q, l]) => html`<${QuizLine} key=${q} ...${{ uid, act: id, q, l, off: g.skip?.[q], pts: scores?.[id]?.[q] || 0 }} />`)}
+        ${Object.entries(scores?.[id] || {}).filter(([s]) => !labels[id]?.[s]).map(([s, v]) => { const task = slotOf(s), off = g.skip?.[task];
+          return html`<li key=${s} class=${off ? 'off' : ''}><span>${g.tasks?.[task]?.title || 'Points from the host'}${s !== task ? ' (team)' : ''}${off && html`<small>Does not count</small>`}</span><b>${signed(v)}</b></li>`; })}</ul></details>`)}
+    <${PinCheck} ...${{ uid, me, isHost }} />
     ${!isHost && html`<button class="btn ghost" onClick=${logout}>Log out</button>`}</div>`;
 }
-function QuizLine({ uid, act, q, l, pts }) {
+function QuizLine({ uid, act, q, l, pts, off }) {
   const mine = useDb(`answers/${act}/${q}/${uid}`);
-  return html`<li><span class=${pts > 0 ? 'ok' : 'no'} aria-label=${pts > 0 ? 'Correct' : 'Wrong'}>${pts > 0 ? '✓' : '✕'}</span><span>${l.n}. ${l.prompt || 'Photo'}<small>${l.correct}${pts > 0 ? '' : mine ? ` · you said ${mine.v}` : ' · no answer'}</small></span><b>${signed(pts)}</b></li>`;
+  return html`<li class=${off ? 'off' : ''}><span class=${pts > 0 ? 'ok' : 'no'} aria-label=${pts > 0 ? 'Correct' : 'Wrong'}>${pts > 0 ? '✓' : '✕'}</span><span>${l.n}. ${l.prompt || 'Photo'}<small>${l.correct}${pts > 0 ? '' : mine ? ` · you said ${mine.v}` : ' · no answer'}${off ? ' · does not count' : ''}</small></span><b>${signed(pts)}</b></li>`;
 }

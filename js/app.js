@@ -1,6 +1,6 @@
 import { render, useState, useEffect, useRef } from '../vendor/preact-htm.js';
 import { html, Overlay, Garland, Field, EMOJIS, run, useAwake } from './ui.js';
-import { configured, onUser, useDb, enter, logout, patch, newId, trackOnline } from './store.js';
+import { configured, onUser, useDb, enter, logout, patch, newId, trackOnline, typed, write } from './store.js';
 import { Player } from './player.js';
 import { Host } from './host.js';
 import { TV } from './tv.js';
@@ -32,7 +32,7 @@ function Login() {
   };
   return html`<${Shell}><form class="card stack" onSubmit=${go}>
     <${Field} label="Your name"><input value=${f.name} onInput=${put('name')} maxlength="24" autocomplete="username" autofocus /><//>
-    <${Field} label="PIN" hint="Pick your own. You need it again if you change phones."><input type="password" value=${f.pin} onInput=${put('pin')} maxlength="40" autocomplete="current-password" /><//>
+    <${Field} label="PIN" hint="You need it again on another phone. The host can see it, so don't use a PIN from your bank or phone."><input type="password" value=${f.pin} onInput=${put('pin')} maxlength="40" autocomplete="current-password" /><//>
     ${!urlCode && html`<${Field} label="Party code" hint="From your host. Setting up as the host? Leave it empty."><input class="code" value=${f.code} onInput=${put('code')} maxlength="8" autocapitalize="characters" autocomplete="off" /><//>`}
     <fieldset class="faces"><legend>Your icon</legend>${EMOJIS.map(e => html`<button type="button" aria-label=${e} aria-pressed=${e === f.emoji} onClick=${() => set({ ...f, emoji: e })}>${e}</button>`)}</fieldset>
     ${err && html`<p class="error" role="alert">${err}</p>`}
@@ -62,7 +62,7 @@ const GAMES = [
   { title: 'Guess the kid', emoji: '👶', kind: 'kid', seconds: 20, points: 10, speed: 0, limit: 0 },
   { title: 'Guess the song', emoji: '🎵', kind: 'buzz', points: 10, wrong: 5 },
   { title: 'Pictionary + charades', emoji: '🎨', kind: 'manual', by: 't', points: 10 },
-  { title: 'Sitting game', emoji: '🪑', kind: 'manual', by: 'p', points: 10 },
+  { title: 'Sitting game', emoji: '🪑', kind: 'out', start: 0, step: 5 },
   { title: 'Write 1 to 100', emoji: '🎲', kind: 'manual', by: 'p', points: 10 },
 ];
 function Claim({ uid }) {
@@ -90,11 +90,13 @@ function Party({ uid }) {
   const isHost = !!hosts?.[uid], inside = isHost || !!me;
   const wasIn = useRef(false);
   if (inside) wasIn.current = true; else if (me === null && wasIn.current) { wasIn.current = false; save({ removed: uid }); }
+  // Saved for the host only, in case somebody forgets it. A host's own PIN is never stored.
+  useEffect(() => { if (me && hosts && !isHost && typed.pin) { const { name, pin } = typed; write(`logins/${uid}`, { name, pin }).then(() => { typed.pin = ''; }, () => {}); } }, [uid, !!me, !!hosts, isHost]);
   useEffect(() => inside ? trackOnline(uid) : undefined, [uid, inside]);
   if (hosts === undefined || me === undefined) return html`<${Shell}><p class="center muted">Loading…</p><//>`;
   if (!hosts) return html`<${Claim} uid=${uid} />`;
   if (!inside) return html`<${Join} uid=${uid} />`;
-  return html`${isHost && html`<${LiveDriver} />`}${hash === '#tv' ? html`<${TV} me=${me} />`
+  return html`${isHost && html`<${LiveDriver} />`}${hash === '#tv' ? html`<${TV} me=${me} isHost=${isHost} />`
     : isHost && hash !== '#play' ? html`<${Host} uid=${uid} me=${me} />` : html`<${Player} uid=${uid} me=${me} isHost=${isHost} />`}`;
 }
 function App() {

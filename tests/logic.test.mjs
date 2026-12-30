@@ -63,3 +63,45 @@ test('time limits and unlimited points', () => {
   assert.equal(L.timeText(0), 'No limit'); assert.equal(L.timeText(90), '1 min 30 s');
   assert.equal(L.int('1000000'), 1000000); assert.equal(L.int('-5.4'), -5); assert.equal(L.int('abc'), 0); assert.equal(L.int(1e20), 1e12); assert.equal(L.fmt(-1234567), '−1,234,567');
 });
+
+const P = { a: { name: 'Asha' }, b: { name: 'Bikash' }, c: { name: 'Chandra' }, d: { name: 'Dipa' }, h: { name: 'Host', hidden: true } };
+test('knockout: 0, 5, 10 and the winner gets the most', () => {
+  let t = L.koNew({}, 1);
+  assert.deepEqual(L.koLeft(t, P), ['a', 'b', 'c', 'd']);
+  t = L.koOut(t, ['a'], L.koPoints(t, 1)); t = L.koOut(t, ['b', 'c'], L.koPoints(t, 2)); t = L.koWin(t, 'd');
+  assert.deepEqual(L.koScores(t), { a: 0, b: 5, c: 5, d: 10 });
+  assert.deepEqual(L.koLeft(t, P), []);
+});
+test('knockout: changing the steps keeps numbers the host typed', () => {
+  let t = L.koOut(L.koNew({}, 1), ['a'], 0); t = L.koOut(t, ['b'], 50); t = L.koWin(L.koOut(t, ['c'], 10), 'd');
+  const n = L.koSettle(t, { start: 10, step: 20 });
+  assert.deepEqual(L.koScores(n), { a: 10, b: 50, c: 50, d: 70 });
+  assert.deepEqual(L.koDiff(t, n, p => ({ a: 999, c: 10, d: 15 })[p]), { c: 50, d: 70 });
+});
+test('knockout: bringing someone back reopens the game and the empty round', () => {
+  const t = L.koWin(L.koOut(L.koOut(L.koNew({}, 1), ['a', 'b'], 0), ['c'], 5), 'd'), n = L.koBack(t, 'c');
+  assert.deepEqual(L.koLeft(n, P), ['c', 'd']); assert.equal(L.koRounds(n).length, 1);
+  assert.deepEqual(L.koDiff(t, n, p => L.koScores(t)[p]), { c: null, d: null });
+  assert.equal(L.koRounds(L.koBack(t, 'a')).length, 2);
+});
+test('knockout: people who do not play get nothing', () => {
+  const t = L.koRest(L.koNew({}, 1), ['a']);
+  assert.deepEqual(L.koLeft(t, P), ['b', 'c', 'd']); assert.deepEqual(L.koScores(t), {});
+});
+test('rounds that do not count leave player and team totals', () => {
+  const games = { g: { skip: { r1: true } } }, s = { a: { g: { r1: 50, r2: 5, tm_r1: 7, tm_r2: 3 } } };
+  assert.deepEqual(L.countedAll(s, games), { a: { g: { r2: 5, tm_r2: 3 } } });
+  assert.equal(L.playerTotal(L.counted(s.a, games)), 8); assert.deepEqual(L.counted(undefined, games), {});
+});
+test('progress of questions and rounds', () => {
+  const q = { kind: 'quiz' }, m = { kind: 'manual', tasks: { r1: {}, r2: { played: true }, r3: {} } };
+  assert.deepEqual(L.progress('g', q, { quiz: { g: { x: {}, y: {} } }, labels: { g: { x: {}, gone: {} } } }), { played: 1, total: 2, finished: false });
+  assert.equal(L.progress('g', q, { quiz: { g: { x: {} } }, labels: { g: { x: {} } } }).finished, true);
+  assert.equal(L.progress('g', { ...q, finished: false }, { quiz: { g: { x: {} } }, labels: { g: { x: {} } } }).finished, false);
+  assert.deepEqual(L.progress('g', m, { scores: { a: { g: { tm_r1: 4 } } } }), { played: 2, total: 3, finished: false });
+});
+test('viewer follows the game again when something new starts', () => {
+  const live = { screen: 'quiz', act: 'g', qid: 'q1', startsAt: 1 }, v = { show: 'board', key: L.liveKey(live) };
+  assert.equal(L.viewerMode(v, { ...live, status: 'reveal' }), 'board'); assert.equal(L.viewerMode(v, { ...live, qid: 'q2' }), 'live'); assert.equal(L.viewerMode(null, live), 'live');
+});
+test('same name twice is flagged', () => assert.deepEqual([...L.sameNames({ a: { name: 'Silpi' }, b: { name: 'silpi ' }, c: { name: 'AJ' } })].sort(), ['a', 'b']));
