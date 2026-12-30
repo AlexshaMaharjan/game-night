@@ -52,17 +52,63 @@ export const gameTotal = (slots, skipShares) => Object.entries(slots || {})
   .reduce((n, [k, v]) => skipShares && isShare(k) ? n : n + v, 0);
 export const playerTotal = (games, onlyAct) => Object.entries(games || {})
   .reduce((n, [act, slots]) => onlyAct && act !== onlyAct ? n : n + gameTotal(slots), 0);
-export function totals(players, teams, scores, teamScores, onlyAct) {
-  const p = {}, t = {};
-  for (const id in teams || {}) t[id] = playerTotal(teamScores?.[id], onlyAct);
+// `teams` may carry their own member lists (teams made for one game). Otherwise a player's `team` decides.
+export function totals(players, teams, scores, teamScores, onlyAct, games) {
+  const p = {}, t = {}, side = sideMap(teams);
+  for (const id in teams || {}) t[id] = Object.entries(teamScores?.[id] || {}).reduce((n, [act, slots]) => onlyAct ? act === onlyAct ? n + gameTotal(slots) : n : games?.[act]?.teams ? n : n + gameTotal(slots), 0);
   for (const id in players || {}) {
     p[id] = playerTotal(scores?.[id], onlyAct);
-    const team = players[id].team;
+    const team = side[id] || players[id].team;
     if (!(team in t)) continue;
     for (const [act, slots] of Object.entries(scores?.[id] || {}))
-      if (!onlyAct || act === onlyAct) t[team] += gameTotal(slots, true); // shares are already in the team's own score
+      if (!onlyAct || act === onlyAct) t[team] += gameTotal(slots, !!onlyAct || !games?.[act]?.teams); // shares are already in the team's own score, unless other teams played that game
   }
   return { p, t };
+}
+
+// Teams. A game can have its own teams: activities/{game}/teams/{id} = { name, color, order, set, members: {player: true} }.
+// Without them it uses the party teams. A shuffle after points were given starts a new `set`, so earlier rounds keep the teams that played them.
+export const byName = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+export const currentSet = g => Math.max(0, ...Object.values(g?.teams || {}).map(t => t.set || 0));
+export const slotSet = (id, g, slot, teamScores) => g?.tasks?.[slot]?.set
+  ?? Object.entries(g?.teams || {}).find(([t]) => teamScores?.[t]?.[id]?.[slot] !== undefined)?.[1].set ?? currentSet(g);
+export function gameTeams(g, players, party, set) {
+  const own = g?.teams, out = {}, on = p => players?.[p] && !players[p].hidden;
+  for (const [id, t] of Object.entries(own || party || {})) {
+    if (own && (t.set || 0) !== (set ?? currentSet(g))) continue;
+    const members = (own ? Object.keys(t.members || {}) : Object.keys(players || {}).filter(p => players[p].team === id)).filter(on);
+    if (members.length) out[id] = { emoji: '👥', name: t.name, color: t.color, order: t.order, members };
+  }
+  return out;
+}
+export const sideMap = teams => Object.fromEntries(Object.entries(teams || {}).flatMap(([id, t]) => (t.members || []).map(p => [p, id])));
+// A knockout or finishing order that already started keeps its players or teams, even if the host switches the game afterwards.
+export function matchWho(g, t, players, party) {
+  const started = !!(t?.out || t?.places || t?.rounds), team = started ? t.side === 't' : g?.by === 't';
+  return { by: team ? 't' : 'p', who: team ? gameTeams(g, players, party, started ? t.set : undefined) : players };
+}
+// Even teams: sizes never differ by more than one. For "people per team" the count that comes closest wins, and nobody ends up alone if a slightly bigger team is as close.
+export const teamSizes = (n, k) => Array.from({ length: k }, (_, i) => Math.floor(n / k) + (i < n % k ? 1 : 0));
+export function teamCount(n, size) {
+  const off = k => Math.max(...teamSizes(n, k).map(x => Math.abs(x - size))), low = Math.max(2, Math.floor(n / size)), high = Math.max(2, Math.ceil(n / size));
+  return Math.min(Math.max(2, n), off(high) < off(low) ? high : low);
+}
+export const deal = (ids, k, rnd) => { const teams = Array.from({ length: k }, () => []); shuffle(ids, rnd).forEach((p, i) => teams[i % k].push(p)); return teams; };
+export function sizesText(n, k) {
+  const c = new Map(); teamSizes(n, k).filter(Boolean).forEach(x => c.set(x, (c.get(x) || 0) + 1));
+  return c.size === 1 ? `${[...c.keys()][0]} each` : [...c].map(([x, m]) => `${m} with ${x}`).join(', ');
+}
+// The answer most members gave. With equal votes the one that came first counts. All accepted spellings are one answer.
+export function teamVote(q, answers, members) {
+  const groups = new Map(); let of = 0;
+  for (const p of members) {
+    const a = answers?.[p]; if (!a) continue;
+    const ok = isRight(q, a.v), key = ok ? '' : norm(a.v) || a.v, x = groups.get(key) || { v: a.v, ok, at: a.at, n: 0 };
+    if (a.at < x.at) { x.at = a.at; x.v = a.v; }
+    x.n++; of++; groups.set(key, x);
+  }
+  const best = [...groups.values()].sort((a, b) => b.n - a.n || a.at - b.at)[0];
+  return best ? { ...best, of } : null;
 }
 
 // Players a question still waits for. Skips the host (unless playing), people without a phone, and phones that are offline.
@@ -80,7 +126,7 @@ export const fmt = n => Number(n || 0).toLocaleString('en-US').replace('-', '−
 export function ranking(items, pts) {
   const list = Object.entries(items || {}).filter(([, x]) => !x.hidden)
     .map(([id, x]) => ({ id, ...x, pts: pts[id] || 0 }))
-    .sort((a, b) => b.pts - a.pts || String(a.name).localeCompare(String(b.name)));
+    .sort((a, b) => b.pts - a.pts || byName(a.name, b.name));
   list.forEach((x, i) => { x.rank = i && list[i - 1].pts === x.pts ? list[i - 1].rank : i + 1; });
   return list;
 }
@@ -164,7 +210,7 @@ export const koPoints = (t, n) => int((t.start ?? 0) + (t.step ?? 5) * (n - 1));
 export const koNew = (g, n) => ({ title: `Game ${n}`, order: n, start: g.start ?? 0, step: g.step ?? 5 });
 export const koRounds = t => Object.entries(t.rounds || {}).map(([id, r]) => ({ id, ...r })).sort((a, b) => a.n - b.n);
 export const koLeft = (t, players) => t.done ? [] : Object.entries(players || {}).filter(([id, p]) => !p.hidden && !t.out?.[id])
-  .sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([id]) => id);
+  .sort((a, b) => byName(a[1].name, b[1].name)).map(([id]) => id);
 export function koOut(t, ids, points) {
   const n = koRounds(t).length + 1, id = `r${n}`, out = { ...t.out };
   ids.forEach(p => { out[p] = id; });

@@ -117,3 +117,27 @@ test('finishing order: fewer players means fewer points, own numbers stay with t
   assert.deepEqual(L.rkScores(L.rkUpdate(t, P, { own: { p1: 100 }, places: ['d', 'a'] })), { d: 100, a: 5, c: 0 });
   assert.deepEqual([1, 2, 3, 4, 11, 12, 21, 22, 113].map(L.ordinal), ['1st', '2nd', '3rd', '4th', '11th', '12th', '21st', '22nd', '113th']);
 });
+test('teams are even for any size', () => {
+  assert.deepEqual(L.teamSizes(25, 10), [3, 3, 3, 3, 3, 2, 2, 2, 2, 2]); assert.equal(L.sizesText(25, 10), '5 with 3, 5 with 2'); assert.equal(L.sizesText(20, 10), '2 each');
+  assert.equal(L.teamCount(25, 2), 12); assert.equal(L.teamCount(25, 10), 3); assert.equal(L.teamCount(24, 2), 12); assert.equal(L.teamCount(7, 3), 2); assert.equal(L.teamCount(3, 2), 2);
+  for (let n = 2; n < 41; n++) {
+    const ids = Array.from({ length: n }, (_, i) => 'p' + i);
+    for (let k = 2; k <= n; k++) { const t = L.deal(ids, k), s = t.map(x => x.length); assert.equal(new Set(t.flat()).size, n); assert(Math.max(...s) - Math.min(...s) <= 1 && Math.min(...s) > 0); }
+    for (let z = 2; z <= n; z++) { const k = L.teamCount(n, z); assert(k >= 2 && k <= n); if (n > 3) assert(!L.teamSizes(n, k).includes(1), `${n} people, ${z} per team`); }
+  }
+});
+test('teams differ from shuffle to shuffle', () => { const ids = 'abcdefghijkl'.split(''); assert(new Set(Array.from({ length: 20 }, () => JSON.stringify(L.deal(ids, 6)))).size > 10); });
+test('team answer is what most members said', () => {
+  const q = { type: 'text', answer: 'Everest; Sagarmatha' }, a = { a: { v: 'K2', at: 1 }, b: { v: 'everst', at: 5 }, c: { v: 'Sagarmatha', at: 3 }, d: { v: 'Lhotse', at: 2 } };
+  assert.deepEqual(L.teamVote(q, a, ['a', 'b', 'c', 'd']), { v: 'Sagarmatha', ok: true, at: 3, n: 2, of: 4 });
+  assert.equal(L.teamVote(q, a, ['a', 'b']).v, 'K2'); assert.equal(L.teamVote(q, a, ['x']), null);
+});
+test('teams of one game, party teams and earlier teams', () => {
+  const pl = { a: { name: 'A', team: 'p1' }, b: { name: 'B', team: 'p1' }, h: { name: 'H', hidden: true, team: 'p1' } }, party = { p1: { name: 'Red' }, p2: { name: 'Empty' } };
+  assert.deepEqual(L.gameTeams({}, pl, party).p1.members, ['a', 'b']); assert.equal(L.gameTeams({}, pl, party).p2, undefined);
+  const g = { by: 't', teams: { x: { name: 'T1', set: 0, members: { a: true, b: true } }, y: { name: 'T1', set: 1, members: { a: true, gone: true } }, z: { name: 'T2', set: 1, members: { b: true } } } };
+  assert.deepEqual(L.sideMap(L.gameTeams(g, pl, party)), { a: 'y', b: 'z' }); assert.equal(L.slotSet('g', g, 'r1', { x: { g: { r1: 5 } } }), 0);
+  assert.equal(L.matchWho(g, { out: { a: 'r1' } }, pl, party).by, 'p'); assert.equal(L.matchWho(g, {}, pl, party).by, 't'); assert.deepEqual(Object.keys(L.matchWho({ ...g, by: 'p' }, { places: ['x'], side: 't', set: 0 }, pl, party).who), ['x']);
+  const sc = { a: { g: { tm_r1: 5, r2: 1 }, s: { q: 2 } }, b: { g: { tm_r1: 5 } } }, ts = { y: { g: { r1: 5 } } };
+  assert.deepEqual(L.totals(pl, L.gameTeams(g, pl, party), sc, ts, 'g', { g }).t, { y: 6, z: 0 }); assert.equal(L.totals(pl, party, sc, ts, undefined, { g, s: {} }).t.p1, 13);
+});

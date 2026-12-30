@@ -113,6 +113,13 @@
           ".validate": false
         }
       }
+    },
+    "said": {
+      ".read": "auth != null && root.child('hosts').child(auth.uid).val() === true",
+      ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true",
+      "$uid": {
+        ".read": "auth != null && $uid === auth.uid"
+      }
     }
   }
 }

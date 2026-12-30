@@ -7,6 +7,7 @@ A phone-based party game app. Everyone opens one link, logs in with a name and P
 - **Knockout games** (such as the sitting game): the host taps who is out. Points climb by themselves each round, and every number can be changed.
 - **Finishing order** (such as write 1 to 100): the host taps people in the order they finish. First place gets the most, last place the least.
 - **Any other game:** the host enters points by hand, per round, player or team.
+- **Solo or teams, per game:** the host picks solo or teams for each game and lets the app make random, even teams, by number of teams or by people per team.
 - **Presenter mode:** the host sees the controls and a preview, while the viewer on the TV shows the game, the progress or the leaderboard.
 - **Privacy:** phones show only a player's own points. The leaderboard appears on the viewer only when the host picks it.
 - **PINs:** login names and PINs are stored where only hosts can read them, so the host can help someone who forgot theirs. Tell players not to reuse an important PIN.

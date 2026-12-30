@@ -1,36 +1,48 @@
 import { useEffect, useRef } from '../vendor/preact-htm.js';
 import { useDb, read, patch, now } from './store.js';
-import { isRight, answerPoints, correctText, nameOptions, waitingFor, secondsFor } from './logic.js';
+import { isRight, answerPoints, correctText, nameOptions, waitingFor, secondsFor, currentSet, teamVote } from './logic.js';
 import { run } from './ui.js';
 
 export const sorted = map => Object.entries(map || {}).map(([id, x]) => ({ id, ...x })).sort((a, b) => a.order - b.order);
 
-export async function startQuestion(act, game, qid, quiz, roster, scores) {
+// `sides` is {player: team} when the question is played in teams. It is fixed at the start, so a shuffle cannot change an open question.
+export async function startQuestion(act, game, qid, quiz, roster, { scores, teamScores, players }, sides) {
   const list = sorted(quiz), q = quiz[qid], seconds = secondsFor(q, game);
   const options = q.type === 'choice' ? q.options.filter(Boolean) : q.type === 'person' ? nameOptions(roster, q.answer, game.limit) : null;
   const up = { [`answers/${act}/${qid}`]: null, [`labels/${act}/${qid}`]: null, [`activities/${act}/skip/${qid}`]: null };
-  for (const p in scores || {}) if (scores[p][act]?.[qid] !== undefined) up[`scores/${p}/${act}/${qid}`] = null;
+  for (const p in scores || {}) for (const s of [qid, 'tm_' + qid]) if (scores[p][act]?.[s] !== undefined) up[`scores/${p}/${act}/${s}`] = null;
+  for (const t in teamScores || {}) if (teamScores[t][act]?.[qid] !== undefined) up[`teamScores/${t}/${act}/${qid}`] = null;
+  for (const p in players || {}) up[`said/${p}/${act}/${qid}`] = null;
   const startsAt = now() + 3000;
   up.live = { screen: 'quiz', act, qid, n: list.findIndex(x => x.id === qid) + 1, total: list.length, type: q.type, prompt: q.prompt || '', img: q.img || null,
-    options, points: q.points ?? game.points, status: 'open', startsAt, seconds, noLimit: seconds ? null : true, endsAt: startsAt + (seconds || 86400) * 1000, count: 0 };
+    options, points: q.points ?? game.points, status: 'open', startsAt, seconds, noLimit: seconds ? null : true, endsAt: startsAt + (seconds || 86400) * 1000, count: 0,
+    sides: sides || null, set: sides ? currentSet(game) : null };
   await patch(up);
 }
 
 // Closes the question first, then reads the answers, so a last-moment answer is never missed.
 export async function reveal(live) {
-  const { act, qid } = live;
+  const { act, qid, sides } = live;
   await patch({ 'live/status': 'locked' });
   const [answers, q, game] = await Promise.all([read(`answers/${act}/${qid}`), read(`quiz/${act}/${qid}`), read(`activities/${act}`)]);
   if (!q || !game) return patch({ live: { screen: 'lobby' } }); // deleted while it was open
-  const correct = correctText(q), dist = (live.options || []).map(() => 0), up = {};
+  const correct = correctText(q), dist = (live.options || []).map(() => 0), up = {}, teams = {};
+  const worth = at => answerPoints(q.points ?? game.points ?? 10, live.noLimit ? 0 : game.speed || 0, at, live.startsAt, live.startsAt + (live.seconds || 20) * 1000);
   let right = 0;
   for (const [uid, a] of Object.entries(answers || {})) {
-    const ok = isRight(q, a.v), i = (live.options || []).indexOf(a.v);
-    if (i >= 0) dist[i]++;
-    if (ok) right++;
-    up[`scores/${uid}/${act}/${qid}`] = ok ? answerPoints(q.points ?? game.points ?? 10, live.noLimit ? 0 : game.speed || 0, a.at, live.startsAt, live.startsAt + (live.seconds || 20) * 1000) : null;
+    const i = (live.options || []).indexOf(a.v); if (i >= 0) dist[i]++;
+    if (sides?.[uid]) continue;
+    const ok = isRight(q, a.v); if (ok) right++;
+    up[`scores/${uid}/${act}/${qid}`] = ok ? worth(a.at) : null;
   }
-  up[`labels/${act}/${qid}`] = { n: live.n, prompt: q.prompt || '', correct };
+  for (const [uid, t] of Object.entries(sides || {})) (teams[t] ||= []).push(uid);
+  for (const [t, members] of Object.entries(teams)) {
+    const vote = teamVote(q, answers, members), pts = vote?.ok ? worth(vote.at) || null : null;
+    if (vote?.ok) right++;
+    up[`teamScores/${t}/${act}/${qid}`] = pts;
+    for (const p of members) { up[`scores/${p}/${act}/tm_${qid}`] = pts; up[`said/${p}/${act}/${qid}`] = vote && { v: vote.v, n: vote.n, of: vote.of }; }
+  }
+  up[`labels/${act}/${qid}`] = { n: live.n, prompt: q.prompt || '', correct, ...(sides ? { side: 't', set: live.set || 0 } : {}) };
   Object.assign(up, { 'live/correct': correct, 'live/dist': dist, 'live/right': right, 'live/count': Object.keys(answers || {}).length, 'live/status': 'reveal' });
   await patch(up);
 }
