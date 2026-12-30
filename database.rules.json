@@ -120,6 +120,21 @@
       "$uid": {
         ".read": "auth != null && $uid === auth.uid"
       }
+    },
+    "settings": {
+      ".read": "auth != null && (root.child('hosts').child(auth.uid).val() === true || (root.child('secret/code').exists() && root.child('players').child(auth.uid).child('code').val() === root.child('secret/code').val()))",
+      ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true"
+    },
+    "fix": {
+      ".read": "auth != null && root.child('hosts').child(auth.uid).val() === true",
+      ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true"
+    },
+    "night": {
+      ".read": "auth != null && root.child('hosts').child(auth.uid).val() === true",
+      ".write": "auth != null && root.child('hosts').child(auth.uid).val() === true",
+      "$uid": {
+        ".read": "auth != null && $uid === auth.uid"
+      }
     }
   }
 }

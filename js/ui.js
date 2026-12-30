@@ -2,9 +2,14 @@ import { html, useState, useEffect } from '../vendor/preact-htm.js';
 import qrcode from '../vendor/qrcode.js';
 import { useMedia, useNow } from './store.js';
 import { emojiOnly, fmt } from './logic.js';
+import { ICONS, AVATARS, GAME_ICONS, iconOf } from './icons.js';
 
 export { html };
-export const EMOJIS = ['🦁', '🐯', '🐼', '🦊', '🐸', '🐵', '🦄', '🐙', '🦋', '🐘', '🦜', '🐧', '🌶️', '🥟', '🍕', '🥭', '🍩', '🎸', '🪁', '🏔️', '🚀', '⚡', '🔥', '👑', '😎', '🤠', '🥳', '👻'];
+export { AVATARS, GAME_ICONS };
+export const Ico = ({ of, label }) => html`<svg class="ico" viewBox="0 0 256 256" role=${label ? 'img' : null} aria-label=${label} aria-hidden=${label ? null : 'true'}><path d=${ICONS[iconOf(of)]} /></svg>`;
+// Choosing one icon out of a list, for people and for games.
+export const IconPick = ({ list, value, onPick, legend }) => html`<fieldset class="faces"><legend>${legend}</legend>${list.map(n => html`<button type="button" key=${n} aria-label=${n} aria-pressed=${n === value} onClick=${() => onPick(n)}><${Ico} of=${n} /></button>`)}</fieldset>`;
+export const Stars = ({ n, plain }) => html`<span class="stars">${fmt(n)}${!plain && html`<${Ico} of="star" label="stars" />`}</span>`;
 export const LETTERS = 'ABCDEF';
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 export const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
@@ -28,11 +33,11 @@ export function Overlay() {
       <div class="row end"><button class="btn ghost" onClick=${() => end(false)}>Cancel</button>
       <button class="btn" onClick=${() => end(true)}>${q.yes}</button></div><//>`}`;
 }
-export function Modal({ title, onClose, children }) {
+export function Modal({ title, icon, onClose, children }) {
   useEffect(() => { const k = e => e.key === 'Escape' && onClose(); addEventListener('keydown', k); return () => removeEventListener('keydown', k); });
   return html`<div class="shade" onClick=${e => e.target === e.currentTarget && onClose()}>
     <div class="modal" role="dialog" aria-modal="true" aria-label=${title}>
-      <div class="row between"><h2>${title}</h2><button class="icon" aria-label="Close" onClick=${onClose}>✕</button></div>${children}</div></div>`;
+      <div class="row between"><h2>${icon && html`<${Ico} of=${icon} /> `}${title}</h2><button class="icon" aria-label="Close" onClick=${onClose}><${Ico} of="x" /></button></div>${children}</div></div>`;
 }
 
 export const Garland = () => html`<div class="garland" aria-hidden="true"></div>`;
@@ -71,8 +76,8 @@ export function QR({ text }) {
 
 export function Podium({ live }) {
   const block = (list, title) => list?.length ? html`<section class="podium"><h2>${title}</h2>
-    <ol>${list.map(x => html`<li class=${'p' + x.rank}><span class="face">${x.emoji || '🏅'}</span><b>${x.name}</b><span class="step">${x.rank}<small>${fmt(x.pts)} pts</small></span></li>`)}</ol></section>` : null;
-  return html`<div class="stage"><div class="confetti" aria-hidden="true">${Array.from({ length: 28 }, (_, i) => html`<i style=${`left:${(i * 37) % 100}%;animation-delay:${-(i * 0.43) % 5}s;--c:var(--c${i % 4})`}></i>`)}</div>
+    <ol>${list.map(x => html`<li class=${'p' + x.rank}><span class="face"><${Ico} of=${x.emoji || 'medal'} /></span><b>${x.name}</b><span class="step">${x.rank}<small>${fmt(x.pts)} ${live.unit || 'pts'}</small></span></li>`)}</ol></section>` : null;
+  return html`<div class="stage"><div class="confetti" aria-hidden="true">${Array.from({ length: 28 }, (_, i) => html`<i style=${`left:${(i * 37) % 100}%;animation-delay:${-(i * 0.43) % 5}s;--c:var(--${i % 2 ? 'gold' : 'cream'})`}></i>`)}</div>
     <h1>And the winners are…</h1>${block(live.teams, 'Teams')}${block(live.top, live.teams ? 'Players' : 'Top players')}</div>`;
 }
 

@@ -8,6 +8,7 @@ A phone-based party game app. Everyone opens one link, logs in with a name and P
 - **Finishing order** (such as write 1 to 100): the host taps people in the order they finish. First place gets the most, last place the least.
 - **Any other game:** the host enters points by hand, per round, player or team.
 - **Solo or teams, per game:** the host picks solo or teams for each game and lets the app make random, even teams, by number of teams or by people per team.
+- **Fair stars:** points decide who is good in one game, then every game gives a limited number of stars. So one game with many questions, or one huge score, cannot decide the night. The host can change how much each game counts, correct any player, or switch to plain points.
 - **Presenter mode:** the host sees the controls and a preview, while the viewer on the TV shows the game, the progress or the leaderboard.
 - **Privacy:** phones show only a player's own points. The leaderboard appears on the viewer only when the host picks it.
 - **PINs:** login names and PINs are stored where only hosts can read them, so the host can help someone who forgot theirs. Tell players not to reuse an important PIN.
@@ -36,6 +37,8 @@ Never commit photos, questions or answers. Add them in the app, where they are s
 
 `node --test tests/logic.test.mjs`
 
+`node tests/balance.mjs [players] [nights]` plays thousands of made-up game nights and shows how much each game decides.
+
 To run against the Firebase emulator, start `firebase emulators:start --project demo-gamenight` and `python3 -m http.server 8080`, then open `http://localhost:8080/?emu`.
 
-Includes [htm/preact](https://github.com/developit/htm) (Apache-2.0) and [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT).
+Includes [Phosphor Icons](https://phosphoricons.com) (MIT), [htm/preact](https://github.com/developit/htm) (Apache-2.0) and [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT).

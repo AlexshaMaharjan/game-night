@@ -66,6 +66,51 @@ export function totals(players, teams, scores, teamScores, onlyAct, games) {
   return { p, t };
 }
 
+// Fair scoring. Points inside a game only decide how well somebody did in that game. Every game then gives at most `worth` night points,
+// so 5 songs, 44 questions or one long round weigh the same however big their own numbers are.
+// Skill games are worth 100 and games of luck less. `turns` is how much has to be played before a game gives its full worth.
+export const FAIR = { quiz: { worth: 100, turns: 10 }, kid: { worth: 100, turns: 6 }, buzz: { worth: 80, turns: 8 }, manual: { worth: 100, turns: 3 }, out: { worth: 60, turns: 1 }, rank: { worth: 60, turns: 1 } };
+export const worthOf = g => g?.worth ?? FAIR[g?.kind]?.worth ?? 100;
+export const turnsOf = g => Math.max(1, g?.turns ?? FAIR[g?.kind]?.turns ?? 1);
+// Half for the place, half for the points compared with the best. One lucky or huge score can win a game but never the whole night.
+export function fairShare(points) {
+  const all = Object.values(points), best = Math.max(0, ...all), out = {};
+  for (const [id, x] of Object.entries(points)) {
+    const above = all.filter(y => y > x).length;
+    out[id] = x > 0 ? (1 - above / Math.max(1, all.length - 1)) / 2 + x / best / 2 : 0;
+  }
+  return out;
+}
+export function fairGame(g, points, played) {
+  const worth = worthOf(g) * Math.min(1, played / turnsOf(g));
+  return Object.fromEntries(Object.entries(fairShare(points)).map(([id, x]) => [id, Math.round(x * worth)]));
+}
+
+// Stars of the night for everyone: { player: { game: stars, bonus } }. The host can fix the stars of one player in one game or add a bonus.
+// `plain` switches fair scoring off, then every point simply counts as it is.
+export function nightAll({ players, games, scores, teamScores, quiz, labels, fix, plain }) {
+  const out = {}, on = Object.keys(players || {}).filter(p => !players[p].hidden);
+  for (const p of on) out[p] = {};
+  for (const [id, g] of Object.entries(games || {})) {
+    const points = Object.fromEntries(on.map(p => [p, gameTotal(scores?.[p]?.[id])]));
+    let stars = points;
+    if (!plain) {
+      const counts = Object.keys(g.skip || {}).length ? { ...g, tasks: Object.fromEntries(Object.entries(g.tasks || {}).filter(([t]) => !g.skip[t])) } : g;
+      const shown = g.skip && labels?.[id] ? { ...labels, [id]: Object.fromEntries(Object.entries(labels[id]).filter(([q]) => !g.skip[q])) } : labels;
+      stars = fairGame(g, points, Math.max(1, progress(id, counts, { quiz, labels: shown, scores, teamScores }).played));
+    }
+    for (const p of on) { const v = (!plain ? fix?.[p]?.[id] : undefined) ?? stars[p]; if (v || fix?.[p]?.[id] === 0) out[p][id] = v; }
+  }
+  for (const p of on) if (fix?.[p]?.bonus) out[p].bonus = fix[p].bonus;
+  return out;
+}
+export const nightTotal = n => Object.values(n || {}).reduce((a, b) => a + b, 0);
+// A team's stars are the average of its members, so a bigger team has no advantage.
+export const teamStars = (players, teams, night) => Object.fromEntries(Object.entries(teams || {}).map(([id, t]) => {
+  const m = (t.members || Object.keys(players).filter(p => players[p].team === id)).filter(p => night[p]);
+  return [id, m.length ? Math.round(m.reduce((n, p) => n + nightTotal(night[p]), 0) / m.length) : 0];
+}));
+
 // Teams. A game can have its own teams: activities/{game}/teams/{id} = { name, color, order, set, members: {player: true} }.
 // Without them it uses the party teams. A shuffle after points were given starts a new `set`, so earlier rounds keep the teams that played them.
 export const byName = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
@@ -77,7 +122,7 @@ export function gameTeams(g, players, party, set) {
   for (const [id, t] of Object.entries(own || party || {})) {
     if (own && (t.set || 0) !== (set ?? currentSet(g))) continue;
     const members = (own ? Object.keys(t.members || {}) : Object.keys(players || {}).filter(p => players[p].team === id)).filter(on);
-    if (members.length) out[id] = { emoji: '👥', name: t.name, color: t.color, order: t.order, members };
+    if (members.length) out[id] = { emoji: 'users', name: t.name, color: t.color, order: t.order, members };
   }
   return out;
 }

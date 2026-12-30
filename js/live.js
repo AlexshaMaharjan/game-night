@@ -1,6 +1,6 @@
 import { useEffect, useRef } from '../vendor/preact-htm.js';
 import { useDb, read, patch, now } from './store.js';
-import { isRight, answerPoints, correctText, nameOptions, waitingFor, secondsFor, currentSet, teamVote } from './logic.js';
+import { countedAll, nightAll, isRight, answerPoints, correctText, nameOptions, waitingFor, secondsFor, currentSet, teamVote } from './logic.js';
 import { run } from './ui.js';
 
 export const sorted = map => Object.entries(map || {}).map(([id, x]) => ({ id, ...x })).sort((a, b) => a.order - b.order);
@@ -74,3 +74,16 @@ export function LiveDriver() {
   }, [ticking, live.buzz?.id, live.timer?.endsAt]);
   return null;
 }
+
+// Players cannot see other people's points, so the host's screen works out the stars and gives each player only their own.
+export function StarKeeper() {
+  const [players, games, scores, teamScores, quiz, labels, fix, settings, night] = ['players', 'activities', 'scores', 'teamScores', 'quiz', 'labels', 'fix', 'settings', 'night'].map(p => useDb(p));
+  const ready = [players, games, scores, teamScores, quiz, labels, fix, settings, night].every(x => x !== undefined) && players && games;
+  const want = ready ? nightAll({ players, games, scores: countedAll(scores, games), teamScores: countedAll(teamScores, games), quiz, labels, fix, plain: settings?.plain }) : null;
+  const up = {};
+  if (ready) for (const p of new Set([...Object.keys(want), ...Object.keys(night || {})])) if (!same(want[p], night?.[p])) up[`night/${p}`] = want[p] && Object.keys(want[p]).length ? want[p] : null;
+  const key = JSON.stringify(up);
+  useEffect(() => { if (key === '{}') return; const t = setTimeout(() => patch(JSON.parse(key)).catch(() => {}), 120); return () => clearTimeout(t); }, [key]);
+  return null;
+}
+const same = (a = {}, b = {}) => { const k = Object.keys(a || {}), n = Object.keys(b || {}); return k.length === n.length && k.every(x => a[x] === b[x]); };

@@ -1,20 +1,21 @@
 import { render, useState, useEffect, useRef } from '../vendor/preact-htm.js';
-import { html, Overlay, Garland, Field, EMOJIS, run, useAwake } from './ui.js';
+import { html, Overlay, Garland, Field, AVATARS, IconPick, run, useAwake } from './ui.js';
 import { configured, onUser, useDb, enter, logout, patch, newId, trackOnline, typed, write } from './store.js';
+import { iconOf } from './icons.js';
 import { Player } from './player.js';
 import { Host } from './host.js';
 import { TV } from './tv.js';
-import { LiveDriver } from './live.js';
+import { LiveDriver, StarKeeper } from './live.js';
 
 const saved = JSON.parse(localStorage.getItem('gamenight') || '{}');
 const save = x => localStorage.setItem('gamenight', JSON.stringify(Object.assign(saved, x)));
 const urlCode = (new URLSearchParams(location.search).get('code') || '').toUpperCase();
-const profile = code => ({ name: saved.name, emoji: saved.emoji || '🥳', code, joinedAt: Date.now() });
+const profile = code => ({ name: saved.name, emoji: iconOf(saved.emoji), code, joinedAt: Date.now() });
 
 const Shell = ({ children }) => html`<main class="gate"><${Garland} /><h1>Game Night</h1>${children}</main>`;
 
 function Login() {
-  const [f, set] = useState({ name: saved.name || '', pin: '', code: urlCode || saved.code || '', emoji: saved.emoji || EMOJIS[Math.floor(Math.random() * EMOJIS.length)] });
+  const [f, set] = useState({ name: saved.name || '', pin: '', code: urlCode || saved.code || '', emoji: saved.emoji ? iconOf(saved.emoji) : '' });
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const put = k => e => set({ ...f, [k]: e.target.value });
   const go = async e => {
@@ -22,7 +23,8 @@ function Login() {
     const name = f.name.trim().replace(/\s+/g, ' ');
     if (!name) return setErr('Enter your name.');
     if (f.pin.length < 4) return setErr('Your PIN needs at least 4 characters.');
-    setBusy(true); save({ name, emoji: f.emoji, code: f.code.trim().toUpperCase() });
+    if (!f.emoji) return setErr('Choose your icon.');
+    setBusy(true); typed.icon = f.emoji; save({ name, emoji: f.emoji, code: f.code.trim().toUpperCase() });
     try { await enter(name, f.pin); } catch (x) {
       setBusy(false);
       setErr(/wrong-password|invalid-credential/.test(x.code) ? `"${name}" is already taken and this PIN does not match. Try your PIN again, or add your last name.`
@@ -34,7 +36,7 @@ function Login() {
     <${Field} label="Your name"><input value=${f.name} onInput=${put('name')} maxlength="24" autocomplete="username" autofocus /><//>
     <${Field} label="PIN" hint="You need it again on another phone. The host can see it, so don't use a PIN from your bank or phone."><input type="password" value=${f.pin} onInput=${put('pin')} maxlength="40" autocomplete="current-password" /><//>
     ${!urlCode && html`<${Field} label="Party code" hint="From your host. Setting up as the host? Leave it empty."><input class="code" value=${f.code} onInput=${put('code')} maxlength="8" autocapitalize="characters" autocomplete="off" /><//>`}
-    <fieldset class="faces"><legend>Your icon</legend>${EMOJIS.map(e => html`<button type="button" aria-label=${e} aria-pressed=${e === f.emoji} onClick=${() => set({ ...f, emoji: e })}>${e}</button>`)}</fieldset>
+    <${IconPick} legend="Choose your icon" list=${AVATARS} value=${f.emoji} onPick=${emoji => { set({ ...f, emoji }); setErr(''); }} />
     ${err && html`<p class="error" role="alert">${err}</p>`}
     <button class="btn big" disabled=${busy}>${busy ? 'Joining…' : 'Join the party'}</button></form><//>`;
 }
@@ -58,12 +60,12 @@ function Join({ uid }) {
 }
 
 const GAMES = [
-  { title: 'Quiz', emoji: '🧠', kind: 'quiz', seconds: 20, points: 10, speed: 5 },
-  { title: 'Guess the kid', emoji: '👶', kind: 'kid', seconds: 20, points: 10, speed: 0, limit: 0 },
-  { title: 'Guess the song', emoji: '🎵', kind: 'buzz', points: 10, wrong: 5 },
-  { title: 'Pictionary + charades', emoji: '🎨', kind: 'manual', by: 't', points: 10 },
-  { title: 'Sitting game', emoji: '🪑', kind: 'out', start: 0, step: 5 },
-  { title: 'Write 1 to 100', emoji: '🎲', kind: 'rank', start: 0, step: 5 },
+  { title: 'Quiz', emoji: 'brain', kind: 'quiz', seconds: 20, points: 10, speed: 5 },
+  { title: 'Guess the kid', emoji: 'baby', kind: 'kid', seconds: 20, points: 10, speed: 0, limit: 0 },
+  { title: 'Guess the song', emoji: 'music', kind: 'buzz', points: 10, wrong: 5 },
+  { title: 'Pictionary + charades', emoji: 'palette', kind: 'manual', by: 't', points: 10 },
+  { title: 'Sitting game', emoji: 'chair', kind: 'out', start: 0, step: 5 },
+  { title: 'Write 1 to 100', emoji: 'dice', kind: 'rank', start: 0, step: 5 },
 ];
 function Claim({ uid }) {
   const [busy, setBusy] = useState(false);
@@ -92,11 +94,13 @@ function Party({ uid }) {
   if (inside) wasIn.current = true; else if (me === null && wasIn.current) { wasIn.current = false; save({ removed: uid }); }
   // Saved for the host only, in case somebody forgets it. A host's own PIN is never stored.
   useEffect(() => { if (me && hosts && !isHost && typed.pin) { const { name, pin } = typed; write(`logins/${uid}`, { name, pin }).then(() => { typed.pin = ''; }, () => {}); } }, [uid, !!me, !!hosts, isHost]);
+  // Someone who logs in again keeps their place in the party and gets the icon they just chose.
+  useEffect(() => { if (me && typed.icon) { const n = typed.icon; typed.icon = ''; if (n !== me.emoji) write(`players/${uid}/emoji`, n).catch(() => {}); } }, [uid, !!me]);
   useEffect(() => inside ? trackOnline(uid) : undefined, [uid, inside]);
   if (hosts === undefined || me === undefined) return html`<${Shell}><p class="center muted">Loading…</p><//>`;
   if (!hosts) return html`<${Claim} uid=${uid} />`;
   if (!inside) return html`<${Join} uid=${uid} />`;
-  return html`${isHost && html`<${LiveDriver} />`}${hash === '#tv' ? html`<${TV} me=${me} isHost=${isHost} />`
+  return html`${isHost && html`<${LiveDriver} /><${StarKeeper} />`}${hash === '#tv' ? html`<${TV} me=${me} isHost=${isHost} />`
     : isHost && hash !== '#play' ? html`<${Host} uid=${uid} me=${me} />` : html`<${Player} uid=${uid} me=${me} isHost=${isHost} />`}`;
 }
 function App() {

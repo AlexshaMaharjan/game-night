@@ -141,3 +141,17 @@ test('teams of one game, party teams and earlier teams', () => {
   const sc = { a: { g: { tm_r1: 5, r2: 1 }, s: { q: 2 } }, b: { g: { tm_r1: 5 } } }, ts = { y: { g: { r1: 5 } } };
   assert.deepEqual(L.totals(pl, L.gameTeams(g, pl, party), sc, ts, 'g', { g }).t, { y: 6, z: 0 }); assert.equal(L.totals(pl, party, sc, ts, undefined, { g, s: {} }).t.p1, 13);
 });
+test('fair stars: every game is capped, one huge score cannot decide the night', () => {
+  const s = L.fairGame({ kind: 'quiz' }, { a: 999999, b: 50, c: 40, d: 0 }, 10); assert.equal(s.a, 100); assert(s.b >= 33 && s.b <= 34); assert.equal(s.d, 0);
+  assert.deepEqual(L.fairGame({ kind: 'rank' }, { a: 120, b: 60, c: 0 }, 1), { a: 60, b: 30, c: 0 });
+  assert.deepEqual(L.fairGame({ kind: 'rank' }, { a: 12000, b: 6000, c: 0 }, 1), { a: 60, b: 30, c: 0 }); // the size of the numbers does not matter
+  assert.equal(L.fairGame({ kind: 'buzz' }, { a: 10, b: 0 }, 1).a, 10); assert.equal(L.fairGame({ kind: 'buzz' }, { a: 10, b: 0 }, 20).a, 80); // one song is only a small part
+  assert.deepEqual(L.fairGame({ kind: 'quiz' }, { a: 5, b: 5 }, 10), { a: 100, b: 100 }); assert.deepEqual(L.fairGame({ kind: 'quiz' }, { a: -5, b: 0 }, 10), { a: 0, b: 0 }); assert.deepEqual(L.fairGame({ kind: 'quiz' }, { a: 5 }, 10), { a: 100 });
+});
+test('stars of the night: host corrections, bonus, uncounted rounds, plain points', () => {
+  const x = { players: { a: { name: 'A' }, b: { name: 'B' }, h: { hidden: true } }, games: { r: { kind: 'rank', tasks: { m: { done: true } } }, q: { kind: 'manual', worth: 30, turns: 2, tasks: { t1: {}, t2: {} }, skip: { t2: true } } }, scores: { a: { r: { m: 5 }, q: { t1: 4 } }, b: { r: { m: 0 } } } };
+  assert.deepEqual(L.nightAll(x), { a: { r: 60, q: 15 }, b: {} });
+  assert.deepEqual(L.nightAll({ ...x, fix: { a: { r: 7, bonus: -3 }, b: { r: 0 } } }), { a: { r: 7, q: 15, bonus: -3 }, b: { r: 0 } });
+  assert.deepEqual(L.nightAll({ ...x, plain: true, fix: { a: { r: 7, bonus: 2 } } }), { a: { r: 5, q: 4, bonus: 2 }, b: {} });
+  assert.deepEqual(L.teamStars({ a: { team: 't' }, b: { team: 't' } }, { t: {} }, { a: { r: 60 }, b: { r: 20 } }), { t: 40 });
+});
