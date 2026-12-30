@@ -52,3 +52,14 @@ test('names come from joined players and the host list, once each', () => {
   assert.deepEqual(L.peopleNames({ a: { name: 'silpi' } }, null, 'Silpi'), ['Silpi'], 'a saved answer keeps its exact spelling');
   assert.deepEqual(L.peopleNames(null, null), []);
 });
+test('a round waits only for people who can answer', () => {
+  const players = { a: {}, b: {}, off: {}, host: { hidden: true }, noPhone: { guest: true } }, online = { a: { t: true }, b: true, host: true };
+  assert.deepEqual(L.waitingFor(players, online, null), ['a', 'b']);
+  assert.deepEqual(L.waitingFor(players, online, { a: {} }), ['b']);
+  assert.deepEqual(L.waitingFor(players, online, { a: {}, b: {} }), []);
+});
+test('time limits and unlimited points', () => {
+  assert.equal(L.secondsFor({}, { seconds: 45 }), 45); assert.equal(L.secondsFor({ seconds: 0 }, { seconds: 45 }), 0); assert.equal(L.secondsFor({}, {}), 20);
+  assert.equal(L.timeText(0), 'No limit'); assert.equal(L.timeText(90), '1 min 30 s');
+  assert.equal(L.int('1000000'), 1000000); assert.equal(L.int('-5.4'), -5); assert.equal(L.int('abc'), 0); assert.equal(L.int(1e20), 1e12); assert.equal(L.fmt(-1234567), '−1,234,567');
+});

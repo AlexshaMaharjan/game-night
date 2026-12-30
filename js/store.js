@@ -4,14 +4,16 @@ const V = 'https://www.gstatic.com/firebasejs/13.5.1/';
 const [A, U, D] = await Promise.all(['app', 'auth', 'database'].map(m => import(`${V}firebase-${m}.js`)));
 
 // Local testing: http://localhost:8080/?emu uses the Firebase emulator, never the real project.
+// ?emu=1 shifts the ports by 1, so several test runs can work side by side.
 const emu = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('emu');
+const shift = Number(new URLSearchParams(location.search).get('emu')) || 0;
 export const configured = emu || !!firebaseConfig.databaseURL;
 const app = configured && A.initializeApp(emu
-  ? { apiKey: 'demo', projectId: 'demo-gamenight', databaseURL: 'http://127.0.0.1:9000?ns=demo-gamenight-default-rtdb' }
+  ? { apiKey: 'demo', projectId: 'demo-gamenight', databaseURL: `http://127.0.0.1:${9000 + shift}?ns=demo-gamenight-default-rtdb` }
   : firebaseConfig);
 export const auth = configured && U.getAuth(app);
 const db = configured && D.getDatabase(app);
-if (emu) { U.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true }); D.connectDatabaseEmulator(db, '127.0.0.1', 9000); }
+if (emu) { U.connectAuthEmulator(auth, `http://127.0.0.1:${9099 + shift}`, { disableWarnings: true }); D.connectDatabaseEmulator(db, '127.0.0.1', 9000 + shift); }
 
 export const { increment, serverTimestamp } = D;
 export const at = path => D.ref(db, path);
@@ -64,7 +66,7 @@ export function useMedia(id) {
   return src;
 }
 export function trackOnline(uid) {
-  const mine = at(`online/${uid}`);
+  const mine = D.push(at(`online/${uid}`)); // one entry per open tab, so closing the TV tab keeps the host online
   return D.onValue(at('.info/connected'), s => {
     if (s.val()) D.onDisconnect(mine).remove().then(() => D.set(mine, true)).catch(() => {});
   });

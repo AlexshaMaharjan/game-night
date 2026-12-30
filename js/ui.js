@@ -1,13 +1,13 @@
 import { html, useState, useEffect } from '../vendor/preact-htm.js';
 import qrcode from '../vendor/qrcode.js';
 import { useMedia, useNow } from './store.js';
-import { emojiOnly } from './logic.js';
+import { emojiOnly, fmt } from './logic.js';
 
 export { html };
 export const EMOJIS = ['🦁', '🐯', '🐼', '🦊', '🐸', '🐵', '🦄', '🐙', '🦋', '🐘', '🦜', '🐧', '🌶️', '🥟', '🍕', '🥭', '🍩', '🎸', '🪁', '🏔️', '🚀', '⚡', '🔥', '👑', '😎', '🤠', '🥳', '👻'];
 export const LETTERS = 'ABCDEF';
 export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-export const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
+export const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
 
 let show = () => {};
 export const toast = msg => show({ toast: msg });
@@ -50,6 +50,7 @@ export function Countdown({ live }) {
   const t = useNow(200, live.status === 'open');
   if (live.status !== 'open') return null;
   const ready = Math.ceil((live.startsAt - t) / 1000);
+  if (live.noLimit) return html`<div class="count"><b>${ready > 0 ? `Get ready… ${ready}` : 'No time limit'}</b></div>`;
   const left = Math.max(0, live.endsAt - t), share = Math.min(1, left / (live.endsAt - live.startsAt));
   return html`<div class=${left < 5000 ? 'count hurry' : 'count'} role="timer">
     <div class="bar"><i style=${`transform:scaleX(${share})`}></i></div>
@@ -62,7 +63,7 @@ export function Timer({ timer }) {
   return html`<div class=${s <= 10 ? 'timer hurry' : 'timer'} role="timer">${s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : "Time's up!"}</div>`;
 }
 
-export const joinUrl = code => `${location.origin}${location.pathname}?${new URLSearchParams(location.search).has('emu') ? 'emu&' : ''}code=${code}`;
+export const joinUrl = code => `${location.origin}${location.pathname}?${new URLSearchParams(location.search).has('emu') ? `emu=${new URLSearchParams(location.search).get('emu')}&` : ''}code=${code}`;
 export function QR({ text }) {
   const q = qrcode(0, 'M'); q.addData(text); q.make();
   return html`<div class="qr" role="img" aria-label="QR code to join" dangerouslySetInnerHTML=${{ __html: q.createSvgTag({ scalable: true, margin: 2 }) }}></div>`;
@@ -70,7 +71,7 @@ export function QR({ text }) {
 
 export function Podium({ live }) {
   const block = (list, title) => list?.length ? html`<section class="podium"><h2>${title}</h2>
-    <ol>${list.map(x => html`<li class=${'p' + x.rank}><span class="face">${x.emoji || '🏅'}</span><b>${x.name}</b><span class="step">${x.rank}<small>${x.pts} pts</small></span></li>`)}</ol></section>` : null;
+    <ol>${list.map(x => html`<li class=${'p' + x.rank}><span class="face">${x.emoji || '🏅'}</span><b>${x.name}</b><span class="step">${x.rank}<small>${fmt(x.pts)} pts</small></span></li>`)}</ol></section>` : null;
   return html`<div class="stage"><div class="confetti" aria-hidden="true">${Array.from({ length: 28 }, (_, i) => html`<i style=${`left:${(i * 37) % 100}%;animation-delay:${-(i * 0.43) % 5}s;--c:var(--c${i % 4})`}></i>`)}</div>
     <h1>And the winners are…</h1>${block(live.teams, 'Teams')}${block(live.top, live.teams ? 'Players' : 'Top players')}</div>`;
 }

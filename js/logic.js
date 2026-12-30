@@ -65,6 +65,18 @@ export function totals(players, teams, scores, teamScores, onlyAct) {
   return { p, t };
 }
 
+// Players a question still waits for. Skips the host (unless playing), people without a phone, and phones that are offline.
+export const waitingFor = (players, online, answers) => Object.entries(players || {})
+  .filter(([id, p]) => !p.hidden && !p.guest && online?.[id] && !answers?.[id]).map(([id]) => id);
+
+// 0 seconds means no time limit. A question can override its game.
+export const secondsFor = (q, g) => q.seconds ?? g.seconds ?? 20;
+export const timeText = s => !s ? 'No limit' : s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
+// Host points are practically unlimited. The bound only keeps sums exact.
+export const MAX = 1e12;
+export const int = v => Math.max(-MAX, Math.min(MAX, Math.round(Number(v)) || 0));
+export const fmt = n => Number(n || 0).toLocaleString('en-US').replace('-', '−');
+
 export function ranking(items, pts) {
   const list = Object.entries(items || {}).filter(([, x]) => !x.hidden)
     .map(([id, x]) => ({ id, ...x, pts: pts[id] || 0 }))

@@ -72,7 +72,10 @@
       ".read": "auth != null && (root.child('hosts').child(auth.uid).val() === true || (root.child('secret/code').exists() && root.child('players').child(auth.uid).child('code').val() === root.child('secret/code').val()))",
       "$uid": {
         ".write": "auth != null && $uid === auth.uid",
-        ".validate": "newData.val() === true"
+        ".validate": "newData.val() === true || newData.hasChildren()",
+        "$tab": {
+          ".validate": "newData.val() === true"
+        }
       }
     },
     "media": {

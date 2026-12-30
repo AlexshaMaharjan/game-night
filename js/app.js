@@ -1,9 +1,10 @@
-import { render, useState, useEffect } from '../vendor/preact-htm.js';
+import { render, useState, useEffect, useRef } from '../vendor/preact-htm.js';
 import { html, Overlay, Garland, Field, EMOJIS, run, useAwake } from './ui.js';
 import { configured, onUser, useDb, enter, logout, patch, newId, trackOnline } from './store.js';
 import { Player } from './player.js';
 import { Host } from './host.js';
 import { TV } from './tv.js';
+import { LiveDriver } from './live.js';
 
 const saved = JSON.parse(localStorage.getItem('gamenight') || '{}');
 const save = x => localStorage.setItem('gamenight', JSON.stringify(Object.assign(saved, x)));
@@ -43,10 +44,12 @@ function Join({ uid }) {
   const go = async e => {
     e?.preventDefault(); if (!code.trim() || !name.trim()) return;
     setBusy(true); setErr(''); save({ name: name.trim(), code: code.trim().toUpperCase() });
-    try { await patch({ [`players/${uid}`]: profile(saved.code) }); } catch { setErr('That party code is not right. Ask your host.'); setBusy(false); }
+    try { await patch({ [`players/${uid}`]: profile(saved.code) }); save({ removed: null }); } catch { setErr('That party code is not right. Ask your host.'); setBusy(false); }
   };
-  useEffect(() => { go(); }, []);
+  const removed = saved.removed === uid; // only a new login joins by itself, not someone the host just removed
+  useEffect(() => { if (!removed) go(); }, []);
   return html`<${Shell}><form class="card stack" onSubmit=${go}>
+    ${removed && html`<p>The host removed you from the party. If that was a mistake, you can join again.</p>`}
     <${Field} label="Your name"><input value=${name} onInput=${e => setName(e.target.value)} maxlength="24" /><//>
     <${Field} label="Party code"><input class="code" value=${code} onInput=${e => setCode(e.target.value)} maxlength="8" autocapitalize="characters" autocomplete="off" /><//>
     ${err && html`<p class="error" role="alert">${err}</p>`}
@@ -85,13 +88,14 @@ function Party({ uid }) {
   const hosts = useDb('hosts'), me = useDb(`players/${uid}`), hash = useHash();
   useAwake();
   const isHost = !!hosts?.[uid], inside = isHost || !!me;
+  const wasIn = useRef(false);
+  if (inside) wasIn.current = true; else if (me === null && wasIn.current) { wasIn.current = false; save({ removed: uid }); }
   useEffect(() => inside ? trackOnline(uid) : undefined, [uid, inside]);
   if (hosts === undefined || me === undefined) return html`<${Shell}><p class="center muted">Loading…</p><//>`;
   if (!hosts) return html`<${Claim} uid=${uid} />`;
   if (!inside) return html`<${Join} uid=${uid} />`;
-  if (hash === '#tv') return html`<${TV} isHost=${isHost} me=${me} />`;
-  if (isHost && hash !== '#play') return html`<${Host} uid=${uid} me=${me} />`;
-  return html`<${Player} uid=${uid} me=${me} isHost=${isHost} />`;
+  return html`${isHost && html`<${LiveDriver} />`}${hash === '#tv' ? html`<${TV} me=${me} />`
+    : isHost && hash !== '#play' ? html`<${Host} uid=${uid} me=${me} />` : html`<${Player} uid=${uid} me=${me} isHost=${isHost} />`}`;
 }
 function App() {
   const [user, set] = useState(undefined);
