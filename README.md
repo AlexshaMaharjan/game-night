@@ -29,7 +29,7 @@ Never commit photos, questions or answers. Add them in the app, where they are s
 - Share the link or QR code from **Setup**.
 - Keep the host screen open during a question. It ends the question and gives out the points.
 - If a round went wrong, use **Don't count** or **Redo**. To repeat a whole game, use **Play again**.
-- After a test round, use **Setup > Reset all points**.
+- After a test round, use **Start a new game night** under Games or Setup.
 
 ## Test
 

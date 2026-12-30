@@ -53,7 +53,7 @@
           "$uid": {
             ".read": "auth != null && $uid === auth.uid",
             ".write": "auth != null && (root.child('hosts').child(auth.uid).val() === true || (root.child('secret/code').exists() && root.child('players').child(auth.uid).child('code').val() === root.child('secret/code').val())) && $uid === auth.uid && !data.exists() && newData.exists() && root.child('live/act').val() === $act && root.child('live/qid').val() === $qid && root.child('live/status').val() === 'open' && now >= root.child('live/startsAt').val() - 1000 && now <= root.child('live/endsAt').val() + 1000",
-            ".validate": "newData.child('v').isString() && newData.child('v').val().length <= 120 && newData.child('at').val() === now"
+            ".validate": "newData.child('v').isString() && newData.child('v').val().length <= 120 && newData.child('at').isNumber() && (newData.child('at').val() === now || root.child('hosts').child(auth.uid).val() === true)"
           }
         }
       }

@@ -59,6 +59,7 @@ function Games() {
       <div class="row"><button class="btn small ghost" aria-label=${`Play ${g.title} again`} disabled=${!g.played && !g.finished} onClick=${async () => { if (await replay(ctx, g.id)) setOpen(g.id); }}>Play again</button>
         <button class="btn small ghost" aria-label=${g.finished ? `Reopen ${g.title}` : `Mark ${g.title} as finished`} onClick=${() => finish(g.id, g)}>${g.finished ? 'Reopen' : 'Mark finished'}</button></div></div>`; })}</div>
     <button class="btn ghost" onClick=${() => setAdd(true)}>Add a game</button>
+    <section class="card row wrap between"><span><b>Play everything again?</b><small class="block">Sets everyone back to 0 points</small></span><${NewNight} /></section>
     ${add && html`<${GameForm} onClose=${() => setAdd(false)} />`}</div>`;
 }
 
@@ -114,7 +115,7 @@ function Game({ id, g, embed }) {
   // Pick the first view once. Adding the first question must not pull the host out of the editor.
   useEffect(() => { if (loaded && !view) setView(quiz ? 'play' : 'prepare'); }, [loaded]);
   return html`<div class="stack"><div class="row between wrap">${!embed && html`<button class="btn small ghost" onClick=${() => setOpen(null)}>← Games</button>`}
-      <button class="btn small ghost" disabled=${!p.played && !p.finished} onClick=${() => replay(ctx, id)}>Play again from start</button><button class="btn small ghost" onClick=${() => setForm(true)}>Settings</button></div>
+      <button class="btn small ghost" disabled=${!p.played && !p.finished} onClick=${() => replay(ctx, id)}>Play again from start</button>${isQuiz(g) && shown !== 'score' && html`<${Undo} />`}<button class="btn small ghost" onClick=${() => setForm(true)}>Settings</button></div>
     <div class="row between"><h1>${g.emoji} ${g.title}</h1><em class=${'pill ' + tone}>${status}</em></div>
     ${isQuiz(g) && html`<${Seg} label="View" value=${shown} onChange=${setView} options=${[['play', 'Play'], ['prepare', 'Questions'], ['score', 'Points']]} />`}
     ${shown === 'play' ? html`<${RunQuiz} ...${{ id, g, quiz: quiz || {} }} />` : shown === 'prepare' ? html`<${Prepare} ...${{ id, g, quiz: quiz || {} }} />` : shown === 'score' ? html`<${ScoreSheet} ...${{ id, g }} />` : null}
@@ -275,7 +276,7 @@ function QuestionForm({ id, g, q, onClose }) {
 
 // Every change the host makes by hand to points or rounds goes through here, so it can always be undone.
 const history = [];
-const dropReplay = id => { history.splice(0, history.findLastIndex(x => x.replay === id) + 1); }; // new results must not be overwritten by an old undo
+const dropReplay = id => { history.splice(0, history.findLastIndex(x => x.replay === id || x.replay === '*') + 1); }; // new results must not be overwritten by an old undo
 // `now` is saved in the same step but not undone, `entry` holds what undoing a buzzer decision needs.
 function change(ctx, up, now = {}, entry = {}) {
   const roots = { scores: ctx.scores, teamScores: ctx.teamScores, activities: ctx.games }, old = {};
@@ -526,13 +527,37 @@ function People() {
       ${who !== uid && html`<button class="btn ghost danger" onClick=${() => remove(who)}>Remove from the party</button>`}</div><//>`}</div>`;
 }
 
+// Everything back to zero. Questions, photos, rounds, songs and notes always stay.
+function NewNight() {
+  const ctx = useHost(), { games, players, hosts, uid, logins, teams, scores, teamScores, labels } = ctx, [open, setOpen] = useState(false), [busy, setBusy] = useState(false);
+  const guests = Object.keys(players).filter(p => p !== uid && !hosts[p]);
+  const go = async everyone => {
+    setBusy(true);
+    const answers = await run(read('answers')), or = x => Object.keys(x).length ? x : null;
+    const up = { scores: null, teamScores: null, answers: null, labels: null, buzz: null, viewer: null, live: { screen: 'lobby' }, ...Object.assign({}, ...Object.entries(games).map(([id, g]) => fresh(id, g))) };
+    const old = { scores: or(scores), teamScores: or(teamScores), answers: answers ?? null, labels: or(labels), ...Object.fromEntries(Object.entries(games).map(([id, g]) => [`activities/${id}`, g])) };
+    if (everyone) {
+      up.teams = null; old.teams = or(teams);
+      for (const p of guests) { up[`players/${p}`] = null; old[`players/${p}`] = players[p]; up[`logins/${p}`] = null; old[`logins/${p}`] = logins[p] ?? null; }
+      for (const p in players) if (!guests.includes(p) && players[p].team) { up[`players/${p}/team`] = null; old[`players/${p}/team`] = players[p].team; }
+    }
+    await patch(up).then(() => { history.length = 0; history.push({ old, replay: '*' }); setOpen(false); toast('New game night! Everyone is at 0 points.'); }, e => run(Promise.reject(e)));
+    setBusy(false);
+  };
+  return html`<button class="btn" onClick=${() => setOpen(true)}>Start a new game night</button>
+    ${open && html`<${Modal} title="Start a new game night?" onClose=${() => setOpen(false)}><div class="stack"><p>All points and answers are cleared and every game starts again. Your questions, photos, songs and notes stay.</p>
+      <button class="btn big" disabled=${busy} onClick=${() => go(false)}>Same players, 0 points</button>
+      <button class="btn ghost danger" disabled=${busy} onClick=${() => go(true)}>New players, remove ${plural(guests.length, 'player')}</button>
+      <p class="muted">Removed players can join again with the same link. Pressed it by mistake? Use Undo under Games before you start playing or refresh this page.</p></div><//>`}`;
+}
+
 function Setup() {
-  const { secret, me, uid, games } = useHost(), url = joinUrl(secret.code || '');
-  const reset = async () => { if (await ask('Reset all points?', 'This clears every score and answer. Questions, photos, players and teams stay.', 'Reset points')) { history.length = 0; await save({ scores: null, teamScores: null, answers: null, labels: null, buzz: null, viewer: null, live: { screen: 'lobby' }, ...Object.assign({}, ...Object.entries(games).map(([id, g]) => fresh(id, g))) }); toast('All points are at zero'); } };
+  const { secret, me, uid } = useHost(), url = joinUrl(secret.code || '');
   return html`<div class="stack"><h1>Setup</h1><section class="card stack center"><h2>Invite</h2>${!secret.code ? html`<p class="muted">Creating your party code…</p>` : html`<${QR} text=${url} /><p>Party code <b class="code">${secret.code}</b></p>
       <button class="btn" onClick=${() => navigator.clipboard.writeText(url).then(() => toast('Link copied'), () => toast(url))}>Copy invite link</button>`}</section>
     <section class="card stack"><h2>Viewer for the TV</h2><p>Open this on the laptop connected to the TV, logged in as you. Choose what it shows under <b>Present</b>. It shows points only when you pick the leaderboard or announce the winners.</p><a class="btn ghost" href="#tv" target="_blank">Open viewer</a></section>
     <section class="card stack"><h2>You</h2><label class="row"><input type="checkbox" checked=${!me?.hidden} onChange=${e => save({ [`players/${uid}/hidden`]: e.target.checked ? null : true })} />I'm playing too, include me in the scores</label>
       <button class="btn ghost" onClick=${() => { location.hash = '#play'; }}>Open my player view</button></section>
-    <section class="card stack"><h2>After testing</h2><button class="btn ghost danger" onClick=${reset}>Reset all points</button><button class="btn ghost" onClick=${logout}>Log out</button></section></div>`;
+    <section class="card stack"><h2>Start fresh</h2><p>Everyone goes back to 0 points and every game starts from the beginning.</p><${NewNight} /></section>
+    <button class="btn ghost" onClick=${logout}>Log out</button></div>`;
 }

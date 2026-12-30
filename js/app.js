@@ -49,7 +49,7 @@ function Join({ uid }) {
   const removed = saved.removed === uid; // only a new login joins by itself, not someone the host just removed
   useEffect(() => { if (!removed) go(); }, []);
   return html`<${Shell}><form class="card stack" onSubmit=${go}>
-    ${removed && html`<p>The host removed you from the party. If that was a mistake, you can join again.</p>`}
+    ${removed && html`<p>The host removed you from the party or started a new one. You can join again here.</p>`}
     <${Field} label="Your name"><input value=${name} onInput=${e => setName(e.target.value)} maxlength="24" /><//>
     <${Field} label="Party code"><input class="code" value=${code} onInput=${e => setCode(e.target.value)} maxlength="8" autocapitalize="characters" autocomplete="off" /><//>
     ${err && html`<p class="error" role="alert">${err}</p>`}
