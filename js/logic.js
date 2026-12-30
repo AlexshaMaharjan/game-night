@@ -130,6 +130,8 @@ export const counted = (acts, games) => Object.fromEntries(Object.entries(acts |
 export const countedAll = (all, games) => Object.fromEntries(Object.entries(all || {}).map(([who, acts]) => [who, counted(acts, games)]));
 
 // How far a game is. Questions count once their result was shown, rounds once somebody has points or the host moved on.
+// Games the host scores by tapping names: who is out, or who finished next.
+export const byTap = g => g?.kind === 'out' || g?.kind === 'rank';
 export const autoScored = g => g.kind === 'quiz' || g.kind === 'kid';
 export function progress(id, g, { quiz, labels, scores, teamScores } = {}) {
   let ids, isPlayed;
@@ -137,7 +139,7 @@ export function progress(id, g, { quiz, labels, scores, teamScores } = {}) {
   else {
     const used = new Set();
     for (const all of [scores, teamScores]) for (const who in all || {}) for (const s in all[who]?.[id] || {}) used.add(slotOf(s));
-    ids = Object.keys(g.tasks || {}); isPlayed = t => !!(g.tasks[t].played || g.tasks[t].done || g.tasks[t].rounds || used.has(t));
+    ids = Object.keys(g.tasks || {}); isPlayed = t => !!(g.tasks[t].played || g.tasks[t].done || g.tasks[t].rounds || g.tasks[t].places || used.has(t));
   }
   const played = ids.filter(isPlayed).length, total = ids.length;
   return { played, total, finished: g.finished ?? (autoScored(g) && total > 0 && played >= total) };
@@ -190,13 +192,30 @@ export function koScores(t) {
   return s;
 }
 // Only touches scores that change. A number the host typed for one person is kept, unless that person is back in.
-export function koDiff(old, next, current) {
-  const a = koScores(old), b = koScores(next), up = {};
+export function koDiff(old, next, current, score = koScores) {
+  const a = score(old), b = score(next), up = {};
   for (const p of new Set([...Object.keys(a), ...Object.keys(b)])) {
     if (a[p] === b[p]) continue;
     if (b[p] === undefined) up[p] = null; else if ((current(p) || 0) === (a[p] || 0)) up[p] = b[p] || null;
   }
   return up;
+}
+
+// Finishing order. One match = { title, order, start, step, places: [first, second, ...], out: {player: 'none'}, own: {p1: points}, n, done }.
+// Last place gives `start` and every better place `step` more. `n` is how many people are in the match.
+export const ordinal = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+export const rkLeft = (t, players) => koLeft(t, players).filter(p => !(t.places || []).includes(p));
+export const rkPoints = (t, place) => t.own?.['p' + place] ?? int((t.start ?? 0) + (t.step ?? 5) * Math.max(0, (t.n || 0) - place));
+export const rkScores = t => Object.fromEntries((t?.places || []).map((p, i) => [p, rkPoints(t, i + 1)]));
+// `auto` places the last person by themselves. It is off when the host takes someone out of the order again.
+export function rkUpdate(t, players, change, auto = true) {
+  const { done, ...next } = { ...t, ...change };
+  next.places = (next.places || []).filter(p => players[p]);
+  if (done) return { ...next, n: t.n || next.places.length, done };
+  const left = rkLeft(next, players);
+  if (auto && next.places.length && left.length === 1) next.places.push(left.pop());
+  next.n = next.places.length + left.length;
+  return next.places.length && !left.length ? { ...next, done: true } : next;
 }
 
 export const emojiOnly = s => /\p{Extended_Pictographic}/u.test(s || '') && !/[\p{L}\p{N}]/u.test(s);

@@ -63,7 +63,7 @@ const GAMES = [
   { title: 'Guess the song', emoji: '🎵', kind: 'buzz', points: 10, wrong: 5 },
   { title: 'Pictionary + charades', emoji: '🎨', kind: 'manual', by: 't', points: 10 },
   { title: 'Sitting game', emoji: '🪑', kind: 'out', start: 0, step: 5 },
-  { title: 'Write 1 to 100', emoji: '🎲', kind: 'manual', by: 'p', points: 10 },
+  { title: 'Write 1 to 100', emoji: '🎲', kind: 'rank', start: 0, step: 5 },
 ];
 function Claim({ uid }) {
   const [busy, setBusy] = useState(false);

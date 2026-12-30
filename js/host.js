@@ -3,14 +3,14 @@ import { html, Garland, Modal, Field, Seg, Photo, Prompt, Countdown, Timer, QR, 
 import { useDb, patch, newId, now, logout, read } from './store.js';
 import { sorted, startQuestion, reveal } from './live.js';
 import { totals, ranking, isRight, correctText, problem, parseImport, shuffle, norm, gameTotal, peopleNames, waitingFor, secondsFor, timeText, int, fmt, autoScored, countedAll, progress, slotOf, liveKey, viewerMode, sameNames,
-  koPoints, koNew, koRounds, koLeft, koOut, koWin, koRest, koBack, koSettle, koSetPoints, koScores, koDiff } from './logic.js';
+  koPoints, koNew, koRounds, koLeft, koOut, koWin, koRest, koBack, koSettle, koSetPoints, koScores, koDiff, byTap, ordinal, rkLeft, rkPoints, rkScores, rkUpdate } from './logic.js';
 import { Preview } from './tv.js';
 
 const Ctx = createContext();
 const useHost = () => useContext(Ctx);
 const save = up => run(patch(up));
 const isQuiz = autoScored;
-const KINDS = { quiz: 'Quiz, scored automatically', kid: 'Photo guessing, scored automatically', buzz: 'Buzzer, you judge', manual: 'You enter the points', out: 'Knockout, tap who is out' };
+const KINDS = { quiz: 'Quiz, scored automatically', kid: 'Photo guessing, scored automatically', buzz: 'Buzzer, you judge', manual: 'You enter the points', out: 'Knockout, tap who is out', rank: 'Finishing order, tap who is done' };
 const COLORS = ['#ff7a6b', '#7fb0ff', '#ffc233', '#5ed6a0', '#d79bff'];
 
 export function Host({ uid, me }) {
@@ -33,11 +33,11 @@ const onScreen = ({ live, games }) => live.screen === 'podium' ? 'Phones show th
 
 const statusOf = (g, live) => { const on = live.act === g.id && live.screen !== 'podium'; return on ? ['On screens', 'on'] : g.finished ? ['Finished', 'done'] : g.played ? ['Started', ''] : ['Not started', '']; };
 const withProgress = ctx => sorted(ctx.games).map(g => ({ ...g, ...progress(g.id, g, ctx) }));
-const counts = g => { const w = isQuiz(g) ? 'question' : g.kind === 'buzz' ? 'song' : g.kind === 'out' ? 'game' : 'round'; return g.total ? `${g.played} of ${plural(g.total, w)} played` : `No ${w}s yet`; };
+const counts = g => { const w = isQuiz(g) ? 'question' : g.kind === 'buzz' ? 'song' : byTap(g) ? 'game' : 'round'; return g.total ? `${g.played} of ${plural(g.total, w)} played` : `No ${w}s yet`; };
 
 // Clears one game so it can be played from the start. Questions, photos, rounds and names stay.
 const fresh = (id, g) => ({ [`activities/${id}/finished`]: null, [`activities/${id}/skip`]: null, [`activities/${id}/cur`]: null,
-  ...(g.kind === 'out' ? { [`activities/${id}/tasks`]: null } : Object.fromEntries(Object.keys(g.tasks || {}).flatMap(t => ['played', 'won'].map(k => [`activities/${id}/tasks/${t}/${k}`, null])))) });
+  ...(byTap(g) ? { [`activities/${id}/tasks`]: null } : Object.fromEntries(Object.keys(g.tasks || {}).flatMap(t => ['played', 'won'].map(k => [`activities/${id}/tasks/${t}/${k}`, null])))) });
 async function replay(ctx, id) {
   const g = ctx.games[id];
   if (!await ask(`Play ${g.title} again?`, 'It starts from the beginning and its points are cleared. Questions, photos and rounds stay. You can still undo this until you start playing.', 'Play again')) return false;
@@ -99,11 +99,11 @@ function GameForm({ id, g, onClose }) {
   return html`<${Modal} title=${id ? 'Game settings' : 'Add a game'} onClose=${onClose}><form class="stack" onSubmit=${submit}>
     <div class="row"><${Field} label="Icon"><input class="tiny" value=${f.emoji} maxlength="8" onInput=${e => set({ ...f, emoji: e.target.value })} /><//>
       <div class="grow"><${Field} label="Name"><input value=${f.title} maxlength="40" onInput=${e => set({ ...f, title: e.target.value })} /><//></div></div>
-    ${(!id || g.kind === 'manual' || g.kind === 'out') && html`<${Field} label="How it works"><select value=${f.kind} onChange=${e => set({ ...f, kind: e.target.value })}>${Object.entries(KINDS).filter(([k]) => !id || k === 'manual' || k === 'out').map(([k, t]) => html`<option value=${k}>${t}</option>`)}</select><//>`}
-    <div class="row">${f.kind === 'out' ? html`${num('start', 'Round 1 gives')}${num('step', 'Each new round adds')}` : num('points', 'Usual points')}${isQuiz(f) && num('speed', 'Speed bonus', 'Up to this many extra')}${f.kind === 'buzz' && num('wrong', 'Minus if wrong')}</div>
+    ${(!id || g.kind === 'manual' || byTap(g)) && html`<${Field} label="How it works"><select value=${f.kind} onChange=${e => set({ ...f, kind: e.target.value })}>${Object.entries(KINDS).filter(([k]) => !id || k === 'manual' || byTap({ kind: k })).map(([k, t]) => html`<option value=${k}>${t}</option>`)}</select><//>`}
+    <div class="row">${f.kind === 'out' ? html`${num('start', 'Round 1 gives')}${num('step', 'Each new round adds')}` : f.kind === 'rank' ? html`${num('start', 'Last place gets')}${num('step', 'Each better place adds')}` : num('points', 'Usual points')}${isQuiz(f) && num('speed', 'Speed bonus', 'Up to this many extra')}${f.kind === 'buzz' && num('wrong', 'Minus if wrong')}</div>
     ${isQuiz(f) && html`<${Field} label="Time limit per question"><${TimeSelect} value=${f.seconds} onChange=${seconds => set({ ...f, seconds })} /><//>`}
     ${isQuiz(f) && html`<${Field} label="Names shown for photo questions"><select value=${f.limit} onChange=${e => set({ ...f, limit: e.target.value })}><option value="0">Everyone on the name list</option><option value="4">4 names</option><option value="6">6 names</option></select><//>`}
-    ${!isQuiz(f) && f.kind !== 'out' && html`<${Seg} label="Who scores" value=${f.by || 'p'} onChange=${by => set({ ...f, by })} options=${[['p', 'Players'], ['t', 'Teams']]} />`}
+    ${!isQuiz(f) && !byTap(f) && html`<${Seg} label="Who scores" value=${f.by || 'p'} onChange=${by => set({ ...f, by })} options=${[['p', 'Players'], ['t', 'Teams']]} />`}
     <div class="row between">${id ? html`<button type="button" class="btn ghost danger" onClick=${del}>Delete game</button>` : html`<span></span>`}<button class="btn">Save</button></div></form><//>`;
 }
 
@@ -302,7 +302,7 @@ function NumberBox({ value, label, onSet }) {
 function ScoreSheet({ id, g }) {
   const ctx = useHost(), { players, teams, scores, teamScores, labels, live } = ctx, quiz = isQuiz(g);
   const slots = quiz ? Object.entries(labels[id] || {}).sort((a, b) => a[1].n - b[1].n).map(([k, l]) => ({ id: k, title: `${l.n}. ${l.prompt || 'Photo'}` })) : sorted(g.tasks);
-  const ko = g.kind === 'out', last = slots[slots.length - 1]?.id, firstOpen = slots.find(s => !s.played && !Object.values({ ...scores, ...teamScores }).some(x => x?.[id] && Object.keys(x[id]).some(k => slotOf(k) === s.id)))?.id;
+  const ko = byTap(g), last = slots[slots.length - 1]?.id, firstOpen = slots.find(s => !s.played && !Object.values({ ...scores, ...teamScores }).some(x => x?.[id] && Object.keys(x[id]).some(k => slotOf(k) === s.id)))?.id;
   const [slot, setSlot] = useState(null), [by, setBy] = useState(g.by === 't' && !ko && Object.keys(teams).length ? 't' : 'p'), [form, setForm] = useState(null);
   const known = k => slots.some(s => s.id === k), cur = slot === 'm' || known(slot) ? slot : quiz ? 'm' : known(g.cur) ? g.cur : (ko ? last : firstOpen || last) || 'm';
   const choose = k => { setSlot(k === 'm' || quiz ? k : null); if (k !== 'm' && !quiz && k !== g.cur) save({ [`activities/${id}/cur`]: k, ...lockFor(k) }); };
@@ -330,7 +330,7 @@ function ScoreSheet({ id, g }) {
   };
   const onHere = live.screen === 'game' && live.act === id;
   return html`<div class=${quiz ? 'stack' : 'split'}>
-    ${!quiz && html`<div class="stack"><div class="card stack">${ko && html`<${Knockout} key=${cur === 'm' ? last : cur} ...${{ id, g, tid: cur === 'm' ? last : cur, addTask }} />`}${g.kind === 'buzz' && html`<${Buzzer} ...${{ id, g, step: amount[song] ?? g.tasks?.[song]?.points ?? g.points ?? 10, cur: song, nextTask }} />`}<${TimerBox} ...${{ id, g, live, onHere }} /></div><${Notes} id=${id} /></div>`}
+    ${!quiz && html`<div class="stack"><div class="card stack">${ko && html`<${g.kind === 'rank' ? Placing : Knockout} key=${cur === 'm' ? last : cur} ...${{ id, g, tid: cur === 'm' ? last : cur, addTask }} />`}${g.kind === 'buzz' && html`<${Buzzer} ...${{ id, g, step: amount[song] ?? g.tasks?.[song]?.points ?? g.points ?? 10, cur: song, nextTask }} />`}<${TimerBox} ...${{ id, g, live, onHere }} /></div><${Notes} id=${id} /></div>`}
     <section class="card stack"><div class="row between"><h2>Points</h2><${Undo} /></div>
       ${ko && html`<p class="muted">Filled in for you. Change any number here if someone deserves more or less.</p>`}
       <div class="chips" role="group" aria-label="Round">${slots.map(s => html`<button aria-pressed=${s.id === cur} class=${g.skip?.[s.id] ? 'off' : ''} onClick=${() => choose(s.id)}>${s.title}${s.points !== undefined && html`<small>${fmt(s.points)} pts</small>`}</button>`)}
@@ -393,6 +393,43 @@ function Notes({ id }) {
   const { secret } = useHost(), text = secret.notes?.[id] || '', [t, set] = useState(null);
   return html`<details class="card"><summary>Host notes <small>Only you see this</small></summary>
     <textarea rows="12" aria-label="Host notes" placeholder="Song titles, words to draw or act, rules…" value=${t ?? text} onInput=${e => set(e.target.value)} onBlur=${() => { if (t !== null && t !== text) save({ [`secret/notes/${id}`]: t || null }); set(null); }}></textarea></details>`;
+}
+
+// Tap people in the order they finish. First place gets the most and the last person is placed by itself.
+function Placing({ id, g, tid, addTask }) {
+  const ctx = useHost(), { players, scores, live } = ctx, t = g.tasks?.[tid] || koNew(g, 1), [rest, setRest] = useState(false);
+  const places = (t.places || []).filter(p => players[p]), left = rkLeft(t, players), key = tid || newId(), base = `activities/${id}`, name = p => players[p]?.name;
+  const store = (next, more = {}) => {
+    const up = { [`${base}/tasks/${key}`]: next, [`${base}/cur`]: key, ...more };
+    if (!!next.done !== !!t.done) up[`${base}/finished`] = next.done ? true : null;
+    for (const [p, v] of Object.entries(koDiff(t, next, p => scores[p]?.[id]?.[key], rkScores))) if (players[p]) up[`scores/${p}/${id}/${key}`] = v;
+    dropReplay(id); return change(ctx, up);
+  };
+  const update = (c, auto) => store(rkUpdate(t, players, c, auto));
+  const tap = async p => {
+    if (twiceIn(`${key}${p}`)) return;
+    if (places.includes(p)) return update({ places: places.filter(x => x !== p) }, false);
+    if (rest) return update({ out: { ...t.out, [p]: 'none' } });
+    await update({ places: [...places, p] });
+    if (live.status !== 'open' && live.act !== id) save({ live: { screen: 'game', act: id } });
+  };
+  const move = (i, d) => { const a = [...places]; [a[i], a[i + d]] = [a[i + d], a[i]]; update({ places: a }); };
+  const back = p => { const out = { ...t.out }; delete out[p]; update({ out, done: null }, false); };
+  const stop = async () => { if (await ask('End the game here?', `${plural(left.length, 'player')} did not finish and get 0 points.`, 'End game')) update({ done: true }); };
+  const all = [...places, ...left].sort((a, b) => name(a).localeCompare(name(b))), resting = Object.keys(t.out || {}).filter(p => players[p]);
+  return html`<div class="row between"><h2>${t.done ? `${t.title} is over` : `${t.title}: who is ${ordinal(places.length + 1)}?`}</h2>${!t.done && html`<b class="pill">${left.length} to go</b>`}</div>
+    ${t.done ? html`<div class="first"><small>Winner</small><b>👑 ${name(places[0]) || 'Someone who left'}</b><button class="btn" onClick=${() => addTask()}>Play another game</button></div>`
+      : html`<p class="muted">${rest ? 'Tap everyone who is not playing.' : 'Tap people in the order they finish. Tap again to take someone out.'}</p>
+        <div class="picks placing">${all.map(p => { const n = places.indexOf(p) + 1; return html`<button key=${p} aria-pressed=${n > 0} disabled=${rest && n > 0} aria-label=${n ? `${name(p)}, ${ordinal(n)}` : name(p)} onClick=${() => tap(p)}>${n > 0 && html`<i>${n}</i>`}${players[p].emoji} ${name(p)}</button>`; })}</div>
+        ${!all.length && html`<p class="muted">Nobody has joined yet.</p>`}
+        <div class="row wrap"><button class="btn small ghost" aria-pressed=${rest} onClick=${() => setRest(!rest)}>${rest ? 'Back to finishing order' : 'Someone is not playing'}</button>${places.length > 0 && html`<button class="btn small ghost" onClick=${stop}>End here</button>`}</div>`}
+    ${places.length > 0 && html`<ol class="lines finish">${places.map((p, i) => html`<li key=${p}><b>${ordinal(i + 1)}</b><span>${players[p].emoji} ${name(p)}</span>
+      <button class="icon" aria-label=${`Move ${name(p)} up`} disabled=${!i} onClick=${() => move(i, -1)}>↑</button><button class="icon" aria-label=${`Move ${name(p)} down`} disabled=${i === places.length - 1} onClick=${() => move(i, 1)}>↓</button>
+      <${NumberBox} value=${rkPoints(t, i + 1)} label=${`Points for ${ordinal(i + 1)} place`} onSet=${v => update({ own: { ...t.own, ['p' + (i + 1)]: v } })} /></li>`)}</ol>`}
+    ${resting.length > 0 && html`<div><small>Not playing</small><div class="row wrap outs">${resting.map(p => html`<button aria-label=${`Bring back ${name(p)}`} onClick=${() => back(p)}>${players[p].emoji} ${name(p)} <span aria-hidden="true">↩</span></button>`)}</div></div>`}
+    <div class="row between"><span>Last place gets</span><${NumberBox} value=${t.start ?? 0} label="Points for last place" onSet=${v => store(rkUpdate(t, players, { start: v }), { [`${base}/start`]: v })} /></div>
+    <div class="row between"><span>Each better place adds</span><${NumberBox} value=${t.step ?? 5} label="More points each place" onSet=${v => store(rkUpdate(t, players, { step: v }), { [`${base}/step`]: v })} /></div>
+    <${Undo} />`;
 }
 
 // One song, one winner. "Correct" gives the points, locks every buzzer and ends the round in a single step.

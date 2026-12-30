@@ -105,3 +105,15 @@ test('viewer follows the game again when something new starts', () => {
   assert.equal(L.viewerMode(v, { ...live, status: 'reveal' }), 'board'); assert.equal(L.viewerMode(v, { ...live, qid: 'q2' }), 'live'); assert.equal(L.viewerMode(null, live), 'live');
 });
 test('same name twice is flagged', () => assert.deepEqual([...L.sameNames({ a: { name: 'Silpi' }, b: { name: 'silpi ' }, c: { name: 'AJ' } })].sort(), ['a', 'b']));
+test('finishing order: first gets the most, last person is placed by itself', () => {
+  let t = L.rkUpdate(L.koNew({}, 1), P, { places: ['c'] }); assert.deepEqual(L.rkScores(t), { c: 15 });
+  t = L.rkUpdate(t, P, { places: ['c', 'a'] }); t = L.rkUpdate(t, P, { places: ['c', 'a', 'd'] });
+  assert.equal(t.done, true); assert.deepEqual(L.rkScores(t), { c: 15, a: 10, d: 5, b: 0 });
+  assert.deepEqual(L.rkScores(L.rkUpdate(t, { ...P, e: { name: 'Late' } }, { step: 10 })), { c: 30, a: 20, d: 10, b: 0 }); // joining later changes nothing
+  const u = L.rkUpdate(t, P, { places: ['c', 'd', 'b'], done: null }, false); assert.equal(u.done, undefined); assert.deepEqual(L.rkLeft(u, P), ['a']);
+});
+test('finishing order: fewer players means fewer points, own numbers stay with the place', () => {
+  const t = L.rkUpdate({ ...L.koNew({}, 1), places: ['a'], n: 4 }, P, { out: { b: 'none' } }); assert.deepEqual(L.rkScores(t), { a: 10 });
+  assert.deepEqual(L.rkScores(L.rkUpdate(t, P, { own: { p1: 100 }, places: ['d', 'a'] })), { d: 100, a: 5, c: 0 });
+  assert.deepEqual([1, 2, 3, 4, 11, 12, 21, 22, 113].map(L.ordinal), ['1st', '2nd', '3rd', '4th', '11th', '12th', '21st', '22nd', '113th']);
+});

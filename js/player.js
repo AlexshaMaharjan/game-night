@@ -1,7 +1,7 @@
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { html, Garland, Countdown, Timer, Prompt, Photo, Podium, LETTERS, signed, plural, toast } from './ui.js';
 import { useDb, useNow, write, serverTimestamp, logout, confirmPin, typed } from './store.js';
-import { gameTotal, playerTotal, norm, fmt, counted, slotOf, koRounds, koScores } from './logic.js';
+import { gameTotal, playerTotal, norm, fmt, counted, slotOf, koRounds, koScores, byTap, ordinal, rkPoints } from './logic.js';
 
 export function Player({ uid, me, isHost }) {
   const live = useDb('live') || {}, scores = useDb(`scores/${uid}`), games = useDb('activities') || {}, teams = useDb('teams') || {};
@@ -73,14 +73,16 @@ function PhysicalGame({ uid, live, game, scores }) {
   return html`<div class="stage"><h1>${game?.emoji} ${game?.title}</h1><${Timer} timer=${live.timer} />
     ${buzz && html`<button class=${'buzzer ' + state} disabled=${state !== 'ready'} onPointerDown=${hit} onClick=${hit}>${won ? (won.id === uid ? 'You got it!' : 'Round over') : { out: 'Wait for the next one', hit: place === 1 ? "You're first!" : `You're number ${place}`, ready: 'BUZZ', shut: 'Locked' }[state]}</button>
       <p role="status">${won ? (won.id === uid ? 'Well done! The next song comes soon.' : html`<b>${players[won.id]?.emoji} ${players[won.id]?.name}</b> got it. The next song comes soon.`) : first ? html`<b>${players[first]?.emoji} ${players[first]?.name}</b> answers` : buzz.open ? 'Buzz when you know it' : 'The host opens the buzzer'}</p>`}
-    ${game?.kind === 'out' && html`<${Standing} ...${{ uid, game }} />`}
-    ${!buzz && !live.timer && game?.kind !== 'out' && html`<p class="muted">Put your phone down and play. Your host adds the points.</p>`}
+    ${byTap(game) && html`<${Standing} ...${{ uid, game }} />`}
+    ${!buzz && !live.timer && !byTap(game) && html`<p class="muted">Put your phone down and play. Your host adds the points.</p>`}
     <p>You have <b>${fmt(gameTotal(scores?.[live.act]))} points</b> in this game</p></div>`;
 }
 
 function Standing({ uid, game }) {
-  const t = game.tasks?.[game.cur], round = t?.out?.[uid], n = koRounds(t || {}).length + 1;
-  const [big, small, kind] = t?.winner === uid ? ['You won!', 'Everyone else is out.', 'right']
+  const t = game.tasks?.[game.cur], round = t?.out?.[uid], n = koRounds(t || {}).length + 1, place = (t?.places || []).indexOf(uid) + 1;
+  const [big, small, kind] = place ? [place === 1 ? 'You won!' : `You finished ${ordinal(place)}`, `${signed(rkPoints(t, place))} points for this place`, place === 1 ? 'right' : 'none']
+    : game.kind === 'rank' && round !== 'none' && !t?.done ? ['Keep going', t?.places ? `${ordinal(t.places.length + 1)} place is next` : 'First place is still open', 'right']
+    : t?.winner === uid ? ['You won!', 'Everyone else is out.', 'right']
     : round === 'none' ? ['You sit this one out', 'You can play in the next game.', 'none']
     : round ? [`Out in round ${t.rounds?.[round]?.n}`, `${signed(koScores(t)[uid] || 0)} points for this round`, 'none']
     : t?.done ? ['This game is over', '', 'none'] : ["You're still in", `Round ${n}`, 'right'];

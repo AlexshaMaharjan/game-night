@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from '../vendor/preact-htm.js';
 import { html, Garland, Countdown, Timer, Prompt, Photo, Podium, QR, joinUrl, LETTERS, plural } from './ui.js';
 import { useDb } from './store.js';
 import { sorted } from './live.js';
-import { totals, ranking, countedAll, progress, viewerMode, koLeft, koRounds, fmt } from './logic.js';
+import { totals, ranking, countedAll, progress, viewerMode, koLeft, koRounds, fmt, byTap, ordinal, rkLeft } from './logic.js';
 
 // The viewer: the big screen for everyone in the room. Points appear here only when the host shows the leaderboard or the
 // winners. The leaderboard is read with the host's own login, so a guest who opens this page cannot see it.
@@ -21,8 +21,8 @@ export function TV({ me, isHost }) {
         ${live.type === 'choice' && html`<div class="tiles">${live.options.map((o, i) => html`<div class=${`tile c${i} ${live.status === 'reveal' ? (o === live.correct ? 'yes' : 'dim') : ''}`}><i>${LETTERS[i]}</i><span>${o}</span>${live.status === 'reveal' && html`<b>${live.dist?.[i] || 0}</b>`}</div>`)}</div>`}</div>
         ${live.status === 'reveal' ? html`<div class="answer"><small>Correct answer</small><b>${live.correct}</b><small>${plural(live.right, 'player')} got it</small></div>`
           : html`<p class="big">${plural(live.count || 0, 'answer')} in${live.waiting ? `, waiting for ${live.waiting}` : ''}</p>`}</div>`
-      : live.screen === 'game' ? html`<div class="stage"><h1>${game?.emoji} ${game?.title}</h1>${game?.kind !== 'out' && game?.tasks?.[game.cur] && html`<p class="big">${game.tasks[game.cur].title}</p>`}<${Timer} timer=${live.timer} />
-        ${game?.kind === 'out' && html`<${Knockout} t=${game.tasks?.[game.cur] || {}} players=${players} />`}
+      : live.screen === 'game' ? html`<div class="stage"><h1>${game?.emoji} ${game?.title}</h1>${!byTap(game) && game?.tasks?.[game.cur] && html`<p class="big">${game.tasks[game.cur].title}</p>`}<${Timer} timer=${live.timer} />
+        ${game?.kind === 'out' && html`<${Knockout} t=${game.tasks?.[game.cur] || {}} players=${players} />`}${game?.kind === 'rank' && html`<${Places} t=${game.tasks?.[game.cur] || {}} players=${players} />`}
         ${live.buzz?.won ? html`<div class="winner"><b>${players[live.buzz.won.id]?.emoji} ${players[live.buzz.won.id]?.name}</b><span>got it!</span></div>` : live.buzz && html`<ol class="queue">${buzzed.slice(0, 5).map(([id]) => html`<li class=${live.buzz.out?.[id] ? 'dim' : ''}>${players[id].emoji} ${players[id].name}</li>`)}</ol>${!buzzed.length && html`<p class="big">${live.buzz.open ? 'Buzzers are open!' : 'Buzzers are locked'}</p>`}`}</div>`
       : live.screen === 'podium' ? html`<${Podium} live=${live} />`
       : html`<div class="stage"><h1>Join Game Night</h1>${me?.code && html`<${QR} text=${joinUrl(me.code)} /><p class="big">Party code <b class="code">${me.code}</b></p><p>${location.host}${location.pathname}</p>`}
@@ -36,6 +36,12 @@ function Knockout({ t, players }) {
   return html`${w ? html`<div class="winner"><span class="face">👑</span><b>${w.emoji} ${w.name}</b><span>wins!</span></div>`
       : t.done ? html`<p class="big">Nobody is left</p>` : html`<p class="big">Round ${rounds.length + 1} · ${left.length} still in</p><ul class="crowd">${left.map(p => html`<li key=${p}>${players[p].emoji} ${players[p].name}</li>`)}</ul>`}
     ${gone.length > 0 && html`<p class="muted">Out in round ${last.n}: ${gone.join(', ')}</p>`}`;
+}
+
+function Places({ t, players }) {
+  const list = (t.places || []).map((p, i) => ({ id: p, n: i + 1, ...players[p] })).filter(x => x.name), left = rkLeft(t, players), cols = list.length > 30 ? 4 : list.length > 16 ? 3 : list.length > 8 ? 2 : 1;
+  return html`<p class="big">${t.done ? 'Final order' : list.length ? `${left.length} still playing` : 'Who finishes first?'}</p>
+    ${list.length > 0 && html`<ol class=${'ranks n' + cols} style=${`grid-template-rows:repeat(${Math.ceil(list.length / cols)},auto)`}>${list.map(x => html`<li key=${x.id} class=${x.n < 4 ? 'top' + x.n : ''}><i>${x.n}</i><span>${x.emoji} ${x.name}</span></li>`)}</ol>`}`;
 }
 
 function Progress({ all }) {
