@@ -79,6 +79,13 @@ export function shuffle(list, rnd = Math.random) {
   return a;
 }
 
+// Everyone who joined plus the names the host added. The same name in different upper or lower case counts once.
+export function peopleNames(players, roster, ...extra) {
+  const seen = new Map();
+  for (const n of [...extra, ...Object.values(players || {}).map(p => p.name), ...(roster || [])]) if (n && !seen.has(norm(n) || n)) seen.set(norm(n) || n, n);
+  return [...seen.values()].sort((a, b) => a.localeCompare(b));
+}
+
 export function nameOptions(roster, correct, limit) {
   const others = [...new Set(roster || [])].filter(n => n && n !== correct);
   const picked = limit ? shuffle(others).slice(0, limit - 1) : others;

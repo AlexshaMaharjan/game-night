@@ -47,3 +47,8 @@ test('import', () => {
   assert.equal(good[0].correct, 1); assert.equal(good[0].options[1], 'Paris'); assert.equal(good[1].type, 'text');
 });
 test('emoji prompts', () => { assert(L.emojiOnly('🦁👑')); assert(!L.emojiOnly('2 🍕')); assert(!L.emojiOnly('Hi')); });
+test('names come from joined players and the host list, once each', () => {
+  assert.deepEqual(L.peopleNames({ a: { name: 'silpi' }, b: { name: 'Dibas' } }, ['Silpi', 'Rita'], ''), ['Dibas', 'Rita', 'silpi']);
+  assert.deepEqual(L.peopleNames({ a: { name: 'silpi' } }, null, 'Silpi'), ['Silpi'], 'a saved answer keeps its exact spelling');
+  assert.deepEqual(L.peopleNames(null, null), []);
+});

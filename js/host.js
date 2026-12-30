@@ -1,8 +1,8 @@
-import { createContext, useContext, useState, useEffect } from '../vendor/preact-htm.js';
+import { createContext, useContext, useState, useEffect, useRef } from '../vendor/preact-htm.js';
 import { html, Garland, Modal, Field, Seg, Photo, Prompt, Countdown, Timer, QR, joinUrl, LETTERS, EMOJIS, ask, toast, run, plural, signed } from './ui.js';
 import { useDb, patch, newId, now, logout, read } from './store.js';
 import { LiveDriver, sorted, startQuestion, reveal } from './live.js';
-import { totals, ranking, isRight, correctText, problem, parseImport, shuffle, norm, gameTotal } from './logic.js';
+import { totals, ranking, isRight, correctText, problem, parseImport, shuffle, norm, gameTotal, peopleNames } from './logic.js';
 
 const Ctx = createContext();
 const useHost = () => useContext(Ctx);
@@ -88,7 +88,7 @@ function RunQuiz({ id, g, quiz }) {
   const start = async qid => {
     if (problem(quiz[qid])) { setPick(qid); return; }
     if (labels[id]?.[qid] && !await ask('Play this question again?', 'Its earlier answers and points will be cleared.', 'Play again')) return;
-    setBusy(true); await run(startQuestion(id, g, qid, quiz, secret.roster, scores)); setPick(null); setBusy(false);
+    setBusy(true); await run(startQuestion(id, g, qid, quiz, peopleNames(players, secret.roster, quiz[qid].answer), scores)); setPick(null); setBusy(false);
   };
   const end = async () => { setBusy(true); await run(reveal(live)); setBusy(false); };
   const active = Object.entries(players).filter(([, p]) => !p.hidden && !p.guest).length;
@@ -121,7 +121,7 @@ async function shrink(file) {
 }
 
 function Prepare({ id, g, quiz }) {
-  const { secret, players } = useHost(), list = sorted(quiz), roster = secret.roster || [];
+  const { secret, players } = useHost(), list = sorted(quiz), roster = secret.roster || [], people = peopleNames(players, roster);
   const [edit, setEdit] = useState(null), [names, setNames] = useState(null), [paste, setPaste] = useState(null), [busy, setBusy] = useState('');
   const last = list.length ? list[list.length - 1].order + 1 : 0;
   const upload = async e => {
@@ -130,7 +130,7 @@ function Prepare({ id, g, quiz }) {
       setBusy(`Uploading ${i + 1} of ${files.length}…`);
       try {
         const img = newId(), base = norm(file.name.replace(/\.\w+$/, '')), data = await shrink(file);
-        await patch({ [`media/${img}`]: data, [`quiz/${id}/${newId()}`]: { order: last + i, type: 'person', prompt: 'Who is this?', img, answer: roster.find(n => norm(n) === base) || '' } });
+        await patch({ [`media/${img}`]: data, [`quiz/${id}/${newId()}`]: { order: last + i, type: 'person', prompt: 'Who is this?', img, answer: people.find(n => norm(n) === base) || '' } });
       } catch { failed.push(file.name); }
     }
     setBusy(''); if (failed.length) toast(`Could not add ${failed.join(', ')}. Save them as JPG and try again.`);
@@ -142,25 +142,41 @@ function Prepare({ id, g, quiz }) {
   return html`<div class="stack"><div class="row wrap">
       <button class="btn" onClick=${() => setEdit({ type: g.kind === 'kid' ? 'person' : 'choice', order: last })}>Add question</button>
       <label class="btn ghost">${busy || 'Add photos'}<input type="file" accept="image/*" multiple hidden disabled=${!!busy} onChange=${upload} /></label>
-      <button class="btn ghost" onClick=${() => setNames(roster.join('\n'))}>Name list (${roster.length})</button>
+      <button class="btn ghost" onClick=${() => setNames(roster.join('\n'))}>Name list (${people.length})</button>
       <button class="btn ghost" onClick=${() => setPaste('')}>Paste a list</button></div>
-    ${g.kind === 'kid' && html`<p class="muted">First fill in the name list. Then add all photos at once and choose who is in each one.</p>`}
+    ${g.kind === 'kid' && html`<p class="muted">Add all photos at once, then choose who is in each one. Everyone who joined is already in the list, and you can add more names.</p>`}
     ${list.map((q, i) => html`<div class="card qrow" key=${q.id}>${q.img && html`<${Photo} id=${q.img} />`}<div class="grow"><b>${i + 1}. ${q.prompt || 'Photo'}</b>
-        ${q.type === 'person' ? html`<select aria-label="Who is it" value=${q.answer || ''} onChange=${e => save({ [`quiz/${id}/${q.id}/answer`]: e.target.value })}><option value="">Choose who it is</option>${[...new Set([...roster, q.answer].filter(Boolean))].map(n => html`<option value=${n}>${n}</option>`)}</select>`
+        ${q.type === 'person' ? html`<${WhoPicker} value=${q.answer || ''} onPick=${n => save({ [`quiz/${id}/${q.id}/answer`]: n })} />`
           : html`<small>${correctText(q)}</small>`}${problem(q) && html`<small class="error">${problem(q)}</small>`}<small>${q.points ?? g.points} pts</small></div>
       <div class="acts"><button class="icon" aria-label="Move up" disabled=${!i} onClick=${() => move(i, -1)}>↑</button><button class="icon" aria-label="Move down" disabled=${i === list.length - 1} onClick=${() => move(i, 1)}>↓</button>
         <button class="icon" aria-label="Edit" onClick=${() => setEdit(q)}>✎</button><button class="icon" aria-label="Delete" onClick=${() => del(q)}>✕</button></div></div>`)}
-    ${edit && html`<${QuestionForm} ...${{ id, g, q: edit, roster }} onClose=${() => setEdit(null)} />`}
-    ${names !== null && html`<${Modal} title="Name list" onClose=${() => setNames(null)}><p class="muted">One name per line. Players choose from these names.</p>
+    ${edit && html`<${QuestionForm} ...${{ id, g, q: edit }} onClose=${() => setEdit(null)} />`}
+    ${names !== null && html`<${Modal} title="Name list" onClose=${() => setNames(null)}><p class="muted">Joined already, always included: <b>${peopleNames(players).join(', ') || 'nobody yet'}</b></p><p class="muted">Add anyone else here, one name per line.</p>
       <textarea rows="12" aria-label="Names" value=${names} onInput=${e => setNames(e.target.value)}></textarea>
-      <div class="row between"><button class="btn ghost" onClick=${() => setNames([...new Set([...names.split('\n').map(s => s.trim()), ...Object.values(players).map(p => p.name)].filter(Boolean))].join('\n'))}>Add everyone who joined</button>
+      <div class="row between"><span></span>
       <button class="btn" onClick=${async () => { await save({ 'secret/roster': [...new Set(names.split('\n').map(s => s.trim().slice(0, 60)).filter(Boolean))] }); setNames(null); }}>Save</button></div><//>`}
     ${parsed && html`<${Modal} title="Paste a list" onClose=${() => setPaste(null)}><p class="muted">One question per line. Put * after the correct option. With a single answer, players type it. Rows copied from Excel work too.</p>
       <textarea rows="10" aria-label="Questions" placeholder=${'Capital of Nepal? | Pokhara | Kathmandu* | Butwal\nHighest mountain? | Everest; Sagarmatha'} value=${paste} onInput=${e => setPaste(e.target.value)}></textarea>
       ${parsed.bad.map(b => html`<p class="error">${b}</p>`)}<div class="row end"><button class="btn" disabled=${!parsed.good.length} onClick=${addPasted}>Add ${plural(parsed.good.length, 'question')}</button></div><//>`}</div>`;
 }
 
-function QuestionForm({ id, g, q, roster, onClose }) {
+function WhoPicker({ value, onPick }) {
+  const { players, secret } = useHost(), [add, setAdd] = useState(null), ref = useRef();
+  const names = peopleNames(players, secret.roster, value);
+  useEffect(() => { if (add !== null) ref.current?.focus(); }, [add !== null]);
+  const save1 = async () => {
+    const n = add.trim().slice(0, 60); if (!n) return setAdd(null);
+    const known = names.find(x => norm(x) === norm(n));
+    if (!known) await save({ 'secret/roster': [...(secret.roster || []), n] });
+    onPick(known || n); setAdd(null);
+  };
+  if (add !== null) return html`<div class="row"><input ref=${ref} class="grow" aria-label="New name" placeholder="Type a name" maxlength="60" value=${add} onInput=${e => setAdd(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter') { e.preventDefault(); save1(); } }} />
+    <button type="button" class="btn small" onClick=${save1}>Add</button><button type="button" class="icon" aria-label="Cancel" onClick=${() => setAdd(null)}>✕</button></div>`;
+  return html`<select aria-label="Who is it" value=${value || ''} onChange=${e => { if (e.target.value === '+') { e.target.value = value || ''; setAdd(''); } else onPick(e.target.value); }}>
+    <option value="">Choose who it is</option>${names.map(n => html`<option value=${n}>${n}</option>`)}<option value="+">+ Add another name</option></select>`;
+}
+
+function QuestionForm({ id, g, q, onClose }) {
   const [f, set] = useState({ prompt: '', answer: '', correct: 0, ...q, options: Array.from({ length: 4 }, (_, i) => q.options?.[i] || '').concat((q.options || []).slice(4)) });
   const [photo, setPhoto] = useState(null), put = k => e => set({ ...f, [k]: e.target.value });
   const submit = async e => {
@@ -187,7 +203,7 @@ function QuestionForm({ id, g, q, roster, onClose }) {
     ${f.type === 'choice' ? html`<fieldset class="stack"><legend>Options. Select the correct one.</legend>${f.options.map((o, i) => html`<div class="row"><input type="radio" name="correct" aria-label=${`Option ${LETTERS[i]} is correct`} checked=${f.correct === i} onChange=${() => set({ ...f, correct: i })} />
         <input class="grow" aria-label=${`Option ${LETTERS[i]}`} placeholder=${LETTERS[i]} maxlength="100" value=${o} onInput=${e => set({ ...f, options: f.options.map((x, k) => k === i ? e.target.value : x) })} /></div>`)}</fieldset>`
       : f.type === 'text' ? html`<${Field} label="Correct answer" hint="Separate other accepted spellings with ;"><input value=${f.answer} maxlength="200" onInput=${put('answer')} /><//>`
-      : html`<${Field} label="Who is it?" hint=${roster.length ? '' : 'Fill in the name list first.'}><select value=${f.answer} onChange=${put('answer')}><option value="">Choose a name</option>${[...new Set([...roster, f.answer].filter(Boolean))].map(n => html`<option value=${n}>${n}</option>`)}</select><//>`}
+      : html`<div class="field"><span>Who is it?</span><${WhoPicker} value=${f.answer} onPick=${answer => set({ ...f, answer })} /></div>`}
     <div class="row"><${Field} label="Points"><input type="number" inputmode="numeric" placeholder=${g.points} value=${f.points ?? ''} onInput=${put('points')} /><//>
       <${Field} label="Seconds"><input type="number" inputmode="numeric" placeholder=${g.seconds} value=${f.seconds ?? ''} onInput=${put('seconds')} /><//></div>
     <div class="row end"><button class="btn">Save question</button></div></form><//>`;
@@ -225,7 +241,7 @@ function ScoreSheet({ id, g }) {
   const undo = () => { const old = history.pop(); if (old) save(old).then(() => toast('Last change undone')); };
   const onHere = live.screen === 'game' && live.act === id;
   return html`<div class="stack">
-    ${!quiz && html`<div class="card stack">${g.kind === 'buzz' && html`<${Buzzer} ...${{ id, g, step, cur, addTask, setBoth: setPoints }} />`}<${TimerBox} ...${{ id, live, onHere }} /></div>`}
+    ${!quiz && html`<div class="card stack">${g.kind === 'buzz' && html`<${Buzzer} ...${{ id, g, step, cur, addTask, setBoth: setPoints }} />`}<${TimerBox} ...${{ id, live, onHere }} /></div><${Notes} id=${id} />`}
     <section class="card stack"><div class="row between"><h2>Points</h2><button class="btn small ghost" disabled=${!history.length} onClick=${undo}>Undo</button></div>
       <div class="chips" role="group" aria-label="Round">${slots.map(s => html`<button aria-pressed=${s.id === cur} onClick=${() => setSlot(s.id)}>${s.title}${s.points !== undefined && html`<small>${s.points} pts</small>`}</button>`)}
         <button aria-pressed=${cur === 'm'} onClick=${() => setSlot('m')}>Extra points</button>${!quiz && html`<button class="add" onClick=${addTask}>+ ${noun}</button>`}</div>
@@ -240,6 +256,12 @@ function ScoreSheet({ id, g }) {
     ${form && html`<${Modal} title="Round" onClose=${() => setForm(null)}><form class="stack" onSubmit=${async e => { e.preventDefault(); await save({ [`activities/${id}/tasks/${cur}`]: { title: form.title.trim() || noun, points: Math.max(0, int(form.points)), order: task.order } }); setForm(null); }}>
       <${Field} label="Name" hint="Players see this next to their points."><input value=${form.title} maxlength="40" onInput=${e => setForm({ ...form, title: e.target.value })} /><//>
       <${Field} label="Points"><input type="number" inputmode="numeric" value=${form.points} onInput=${e => setForm({ ...form, points: e.target.value })} /><//><button class="btn">Save</button></form><//>`}</div>`;
+}
+
+function Notes({ id }) {
+  const { secret } = useHost(), text = secret.notes?.[id] || '', [t, set] = useState(null);
+  return html`<details class="card"><summary>Host notes <small>Only you see this</small></summary>
+    <textarea rows="12" aria-label="Host notes" placeholder="Song titles, words to draw or act, rules…" value=${t ?? text} onInput=${e => set(e.target.value)} onBlur=${() => { if (t !== null && t !== text) save({ [`secret/notes/${id}`]: t || null }); set(null); }}></textarea></details>`;
 }
 
 function Buzzer({ id, g, step, cur, addTask, setBoth }) {
