@@ -1,10 +1,10 @@
 import { createContext, useContext, useState, useEffect, useRef } from '../vendor/preact-htm.js';
 import { html, Garland, Modal, Field, Seg, Photo, Prompt, Countdown, Timer, QR, joinUrl, LETTERS, AVATARS, GAME_ICONS, Ico, IconPick, Stars, NewPassword, PASSWORD_RULE, ask, toast, run, plural, signed } from './ui.js';
 import { useDb, patch, newId, now, logout, changePassword, read } from './store.js';
-import { sorted, startQuestion, reveal } from './live.js';
+import { sorted, startQuestion, reveal, useGames } from './live.js';
 import { totals, ranking, isRight, correctText, problem, parseImport, shuffle, norm, gameTotal, peopleNames, waitingFor, secondsFor, timeText, int, fmt, autoScored, countedAll, progress, slotOf, liveKey, viewerMode, sameNames,
   koPoints, koNew, koRounds, koLeft, koOut, koWin, koRest, koBack, koSettle, koSetPoints, koScores, koDiff, byTap, ordinal, rkLeft, rkPoints, rkScores, rkUpdate,
-  byName, currentSet, slotSet, gameTeams, sideMap, matchWho, teamCount, teamSizes, sizesText, deal, teamVote, nightAll, nightTotal, teamStars, worthOf, turnsOf, strongPassword } from './logic.js';
+  byName, currentSet, slotSet, gameTeams, sideMap, matchWho, teamCount, teamSizes, sizesText, deal, teamVote, nightAll, nightTotal, teamStars, namesFor, bonusKey, worthOf, turnsOf, strongPassword } from './logic.js';
 import { Preview } from './tv.js';
 import { iconOf } from './icons.js';
 
@@ -18,17 +18,17 @@ const playing = players => Object.keys(players).filter(p => !players[p].hidden);
 
 export function Host({ uid, me }) {
   const [tab, setTab] = useState('games'), [open, setOpen] = useState(null);
-  const ctx = { uid, me, live: useDb('live') || {}, players: useDb('players') || {}, teams: useDb('teams') || {}, games: useDb('activities') || {},
+  const ctx = { uid, me, live: useDb('live') || {}, players: useDb('players') || {}, teams: useDb('teams') || {}, games: useGames() || {},
     scores: useDb('scores') || {}, teamScores: useDb('teamScores') || {}, labels: useDb('labels') || {}, online: useDb('online') || {},
     hosts: useDb('hosts') || {}, secret: useDb('secret') || {}, quiz: useDb('quiz') || {}, viewer: useDb('viewer'), logins: useDb('logins') || {}, setOpen };
   ctx.valid = countedAll(ctx.scores, ctx.games); ctx.validTeams = countedAll(ctx.teamScores, ctx.games); // without rounds that do not count
-  ctx.fix = useDb('fix') || {}; ctx.plain = !!useDb('settings')?.plain; 
+  ctx.fix = useDb('fix') || {}; const settings = useDb('settings') || {}; ctx.plain = !!settings.plain; ctx.mode = settings.mode === 'try' ? 'try' : 'real'; 
   ctx.night = nightAll({ ...ctx, scores: ctx.valid, teamScores: ctx.validTeams });
   const go = t => { setTab(t); setOpen(null); };
   useEffect(() => { scrollTo(0, 0); }, [tab, open]);
   const game = ctx.games[open];
   return html`<${Ctx.Provider} value=${ctx}><div class="phone host">
-    <header class="top"><span class="face"><${Ico} of="sliders" /></span><button class="now" disabled=${!ctx.games[ctx.live.act]} onClick=${() => { setTab('games'); setOpen(ctx.live.act); }}><b>Host</b><small>${onScreen(ctx)}</small></button>
+    <header class="top"><span class="face"><${Ico} of="sliders" /></span><button class="now" disabled=${!ctx.games[ctx.live.act]} onClick=${() => { setTab('games'); setOpen(ctx.live.act); }}><b>Host${ctx.mode === 'try' && html` <em class="pill try">Try-out</em>`}</b><small>${onScreen(ctx)}</small></button>
       ${ctx.live.screen !== 'lobby' && html`<button class="btn small ghost" onClick=${() => save({ live: { screen: 'lobby' } })}>Back to lobby</button>`}</header><${Garland} />
     <main>${tab === 'games' ? (game ? html`<${Game} key=${open} id=${open} g=${game} />` : html`<${Games} />`)
       : tab === 'present' ? html`<${Present} />` : tab === 'scores' ? html`<${Overview} />` : tab === 'people' ? html`<${People} />` : html`<${Setup} />`}</main>
@@ -50,6 +50,7 @@ async function replay(ctx, id) {
   const [answers, said] = await Promise.all([run(read(`answers/${id}`)), run(read('said'))]), up = { ...fresh(id, g), [`labels/${id}`]: null, [`answers/${id}`]: null };
   const old = { [`activities/${id}`]: g, [`labels/${id}`]: ctx.labels[id] ?? null, [`answers/${id}`]: answers ?? null };
   for (const [root, all] of [['scores', ctx.scores], ['teamScores', ctx.teamScores]]) for (const who in all) if (all[who]?.[id]) { up[`${root}/${who}/${id}`] = null; old[`${root}/${who}/${id}`] = all[who][id]; }
+  for (const p in ctx.fix) if (ctx.fix[p][id] !== undefined) { up[`fix/${p}/${id}`] = null; old[`fix/${p}/${id}`] = ctx.fix[p][id]; }
   for (const p in said || {}) if (said[p][id]) { up[`said/${p}/${id}`] = null; old[`said/${p}/${id}`] = said[p][id]; }
   if (ctx.live.act === id) up.live = { screen: 'lobby' };
   history.push({ old, replay: id }); await save(up); toast(`${g.title} is ready to play again`); return true;
@@ -61,13 +62,25 @@ const Undo = () => html`<button class="btn small ghost" disabled=${!history.leng
 function Games() {
   const ctx = useHost(), { live, setOpen } = ctx, [add, setAdd] = useState(false), list = withProgress(ctx);
   const info = g => `${counts(g)} · ${isQuiz(g) ? `${timeText(secondsFor({}, g))} each` : KINDS[g.kind]}`;
-  return html`<div class="stack"><div class="row between"><h1>Games</h1><${Undo} /></div><div class="gamegrid">${list.map(g => { const [t, c] = statusOf(g, live); return html`<div key=${g.id} class="card gamebox"><button class="game" onClick=${() => setOpen(g.id)}>
+  return html`<div class="stack"><div class="row between"><h1>Games</h1><${Undo} /></div><${ModeCard} /><div class="gamegrid">${list.map(g => { const [t, c] = statusOf(g, live); return html`<div key=${g.id} class="card gamebox"><button class="game" onClick=${() => setOpen(g.id)}>
       <span class="face"><${Ico} of=${g.emoji} /></span><span><b>${g.title}</b><small>${info(g)}</small></span><em class=${c}>${t}</em></button>
       <div class="row"><button class="btn small ghost" aria-label=${`Play ${g.title} again`} disabled=${!g.played && !g.finished} onClick=${async () => { if (await replay(ctx, g.id)) setOpen(g.id); }}>Play again</button>
         <button class="btn small ghost" aria-label=${g.finished ? `Reopen ${g.title}` : `Mark ${g.title} as finished`} onClick=${() => finish(g.id, g)}>${g.finished ? 'Reopen' : 'Mark finished'}</button></div></div>`; })}</div>
     <button class="btn ghost" onClick=${() => setAdd(true)}>Add a game</button>
     <section class="card row wrap between"><span><b>Play everything again?</b><small class="block">Sets everyone back to 0 points</small></span><${NewNight} /></section>
     ${add && html`<${GameForm} onClose=${() => setAdd(false)} />`}</div>`;
+}
+
+// Switching only changes which games everyone sees. Nothing is moved, cleared or mixed.
+function ModeCard() {
+  const { mode, live } = useHost();
+  const go = async m => {
+    if (m === mode) return;
+    if (live.status === 'open' && !await ask('A question is still open', 'It stops without results if you switch now.', 'Switch')) return;
+    await save({ 'settings/mode': m === 'try' ? 'try' : null, live: { screen: 'lobby' }, viewer: null }); toast(m === 'try' ? 'Try-out is on. Points do not count.' : 'The real game is on. Points count now.');
+  };
+  return html`<section class="card stack modecard"><${Seg} label="Mode" value=${mode} onChange=${go} options=${[['try', 'Try-out'], ['real', 'Real game']]} />
+    <p class="muted">${mode === 'try' ? 'For testing. Everything works and shows points, but they never count in the real game.' : 'These points count. The try-out keeps its own games and points, and you can go back to it at any time.'}</p></section>`;
 }
 
 // Presenter mode: what everyone sees, what comes next, and the controls of the current game on one page.
@@ -88,13 +101,13 @@ function Present() {
 }
 
 function GameForm({ id, g, onClose }) {
-  const { games, setOpen, scores, teamScores, live, players } = useHost();
+  const { games, setOpen, scores, teamScores, live, players, mode } = useHost();
   const [f, set] = useState({ title: '', emoji: 'target', kind: 'manual', by: 'p', points: 10, speed: 0, wrong: 5, seconds: 20, limit: 0, start: 0, step: 5, ...g });
   const num = (k, label, hint) => html`<${Field} label=${label} hint=${hint}><input type="number" inputmode="numeric" value=${f[k]} onInput=${e => set({ ...f, [k]: e.target.value })} /><//>`;
   const submit = async e => {
     e.preventDefault(); if (!f.title.trim()) return toast('Give the game a name.');
     const v = { title: f.title.trim(), emoji: f.emoji, kind: f.kind, by: f.by, points: Math.max(0, int(f.points)), speed: Math.max(0, int(f.speed)), wrong: Math.abs(int(f.wrong)), seconds: Math.max(0, int(f.seconds)), limit: Number(f.limit), start: int(f.start), step: int(f.step), order: f.order ?? Object.keys(games).length };
-    await save(id ? Object.fromEntries(Object.entries(v).map(([k, x]) => [`activities/${id}/${k}`, x])) : { [`activities/${newId()}`]: v }); onClose();
+    await save(id ? Object.fromEntries(Object.entries(v).map(([k, x]) => [`activities/${id}/${k}`, x])) : { [`activities/${newId()}`]: { ...v, try: mode === 'try' ? true : null } }); onClose();
   };
   const del = async () => {
     if (!await ask(`Delete ${g.title}?`, 'This also deletes its questions, photos and points.', 'Delete')) return;
@@ -155,7 +168,7 @@ function RunQuiz({ id, g, quiz }) {
     const sides = g.by === 't' ? sideMap(gameTeams(g, players, ctx.teams)) : null;
     if (sides && !Object.keys(sides).length) return toast('Make teams first, or choose Solo.');
     if (labels[id]?.[qid] && !await ask('Play this question again?', 'Its earlier answers and points will be cleared.', 'Play again')) return;
-    setBusy(true); dropReplay(id); await run(startQuestion(id, g, qid, quiz, peopleNames(players, secret.roster, quiz[qid].answer), ctx, sides)); setPick(null); setBusy(false);
+    setBusy(true); dropReplay(id); await run(startQuestion(id, g, qid, quiz, namesFor(g, players, secret.roster, quiz[qid].answer), ctx, sides)); setPick(null); setBusy(false);
   };
   const end = async () => { setBusy(true); await run(reveal(live)); setBusy(false); };
   const points = q.points ?? g.points, waiting = status === 'open' ? waitingFor(players, online, answers) : [];
@@ -202,8 +215,8 @@ async function shrink(file) {
 }
 
 function Prepare({ id, g, quiz }) {
-  const { secret, players } = useHost(), list = sorted(quiz), roster = secret.roster || [], people = peopleNames(players, roster);
-  const [edit, setEdit] = useState(null), [names, setNames] = useState(null), [paste, setPaste] = useState(null), [busy, setBusy] = useState('');
+  const { secret, players } = useHost(), list = sorted(quiz), roster = g.names || secret.roster || [], people = namesFor(g, players, roster);
+  const [edit, setEdit] = useState(null), [names, setNames] = useState(null), [all, setAll] = useState(true), [paste, setPaste] = useState(null), [busy, setBusy] = useState('');
   const last = list.length ? list[list.length - 1].order + 1 : 0;
   const upload = async e => {
     const files = [...e.target.files]; e.target.value = ''; const failed = [];
@@ -223,32 +236,32 @@ function Prepare({ id, g, quiz }) {
   return html`<div class="stack"><div class="row wrap">
       <button class="btn" onClick=${() => setEdit({ type: g.kind === 'kid' ? 'person' : 'choice', order: last })}>Add question</button>
       <label class="btn ghost">${busy || 'Add photos'}<input type="file" accept="image/*" multiple hidden disabled=${!!busy} onChange=${upload} /></label>
-      <button class="btn ghost" onClick=${() => setNames(roster.join('\n'))}>Name list (${people.length})</button>
+      <button class="btn ghost" onClick=${() => { setNames(roster.join('\n')); setAll(!g.names); }}>Name list (${people.length})</button>
       <button class="btn ghost" onClick=${() => setPaste('')}>Paste a list</button></div>
-    ${g.kind === 'kid' && html`<p class="muted">Add all photos at once, then choose who is in each one. Everyone who joined is already in the list, and you can add more names.</p>`}
+    ${g.kind === 'kid' && html`<p class="muted">Add all photos at once, then choose who is in each one. ${g.names ? `Players choose from the ${g.names.length} names in the name list.` : 'Everyone who joined is already in the list, and you can add more names.'}</p>`}
     ${list.map((q, i) => html`<div class="card qrow" key=${q.id}>${q.img && html`<${Photo} id=${q.img} />`}<div class="grow"><b>${i + 1}. ${q.prompt || 'Photo'}</b>
-        ${q.type === 'person' ? html`<${WhoPicker} value=${q.answer || ''} onPick=${n => save({ [`quiz/${id}/${q.id}/answer`]: n })} />`
+        ${q.type === 'person' ? html`<${WhoPicker} ...${{ id, g }} value=${q.answer || ''} onPick=${n => save({ [`quiz/${id}/${q.id}/answer`]: n })} />`
           : html`<small>${correctText(q)}</small>`}${problem(q) && html`<small class="error">${problem(q)}</small>`}<small>${fmt(q.points ?? g.points)} pts · ${timeText(secondsFor(q, g))}</small></div>
       <div class="acts"><button class="icon" aria-label="Move up" disabled=${!i} onClick=${() => move(i, -1)}><${Ico} of="up" /></button><button class="icon" aria-label="Move down" disabled=${i === list.length - 1} onClick=${() => move(i, 1)}><${Ico} of="down" /></button>
         <button class="icon" aria-label="Edit" onClick=${() => setEdit(q)}><${Ico} of="pencil" /></button><button class="icon" aria-label="Delete" onClick=${() => del(q)}><${Ico} of="x" /></button></div></div>`)}
     ${edit && html`<${QuestionForm} ...${{ id, g, q: edit }} onClose=${() => setEdit(null)} />`}
-    ${names !== null && html`<${Modal} title="Name list" onClose=${() => setNames(null)}><p class="muted">Joined already, always included: <b>${peopleNames(players).join(', ') || 'nobody yet'}</b></p><p class="muted">Add anyone else here, one name per line.</p>
+    ${names !== null && html`<${Modal} title="Name list" onClose=${() => setNames(null)}><p class="muted">One name per line. Players choose from these names.</p>
       <textarea rows="12" aria-label="Names" value=${names} onInput=${e => setNames(e.target.value)}></textarea>
-      <div class="row between"><span></span>
-      <button class="btn" onClick=${async () => { await save({ 'secret/roster': [...new Set(names.split('\n').map(s => s.trim().slice(0, 60)).filter(Boolean))] }); setNames(null); }}>Save</button></div><//>`}
+      <label class="row"><input type="checkbox" checked=${all} onChange=${e => setAll(e.target.checked)} />Also offer everyone who joined${all ? `: ${peopleNames(players).join(', ') || 'nobody yet'}` : ''}</label>
+      <div class="row end"><button class="btn" onClick=${async () => { const list = [...new Set(names.split('\n').map(s => s.trim().slice(0, 60)).filter(Boolean))]; if (!all && list.length < 2) return toast('Add at least 2 names.'); await save(all ? { 'secret/roster': list, [`activities/${id}/names`]: null } : { [`activities/${id}/names`]: list }); setNames(null); }}>Save</button></div><//>`}
     ${parsed && html`<${Modal} title="Paste a list" onClose=${() => setPaste(null)}><p class="muted">One question per line. Put * after the correct option. With a single answer, players type it. Rows copied from Excel work too.</p>
       <textarea rows="10" aria-label="Questions" placeholder=${'Capital of Nepal? | Pokhara | Kathmandu* | Butwal\nHighest mountain? | Everest; Sagarmatha'} value=${paste} onInput=${e => setPaste(e.target.value)}></textarea>
       ${parsed.bad.map(b => html`<p class="error">${b}</p>`)}<div class="row end"><button class="btn" disabled=${!parsed.good.length} onClick=${addPasted}>Add ${plural(parsed.good.length, 'question')}</button></div><//>`}</div>`;
 }
 
-function WhoPicker({ value, onPick }) {
+function WhoPicker({ id, g, value, onPick }) {
   const { players, secret } = useHost(), [add, setAdd] = useState(null), ref = useRef();
-  const names = peopleNames(players, secret.roster, value);
+  const names = namesFor(g, players, secret.roster, value);
   useEffect(() => { if (add !== null) ref.current?.focus(); }, [add !== null]);
   const save1 = async () => {
     const n = add.trim().slice(0, 60); if (!n) return setAdd(null);
     const known = names.find(x => norm(x) === norm(n));
-    if (!known) await save({ 'secret/roster': [...(secret.roster || []), n] });
+    if (!known) await save(g.names ? { [`activities/${id}/names`]: [...g.names, n] } : { 'secret/roster': [...(secret.roster || []), n] });
     onPick(known || n); setAdd(null);
   };
   if (add !== null) return html`<div class="row"><input ref=${ref} class="grow" aria-label="New name" placeholder="Type a name" maxlength="60" value=${add} onInput=${e => setAdd(e.target.value)} onKeyDown=${e => { if (e.key === 'Enter') { e.preventDefault(); save1(); } }} />
@@ -284,7 +297,7 @@ function QuestionForm({ id, g, q, onClose }) {
     ${f.type === 'choice' ? html`<fieldset class="stack"><legend>Options. Select the correct one.</legend>${f.options.map((o, i) => html`<div class="row"><input type="radio" name="correct" aria-label=${`Option ${LETTERS[i]} is correct`} checked=${f.correct === i} onChange=${() => set({ ...f, correct: i })} />
         <input class="grow" aria-label=${`Option ${LETTERS[i]}`} placeholder=${LETTERS[i]} maxlength="100" value=${o} onInput=${e => set({ ...f, options: f.options.map((x, k) => k === i ? e.target.value : x) })} /></div>`)}</fieldset>`
       : f.type === 'text' ? html`<${Field} label="Correct answer" hint="Separate other accepted spellings with ;"><input value=${f.answer} maxlength="200" onInput=${put('answer')} /><//>`
-      : html`<div class="field"><span>Who is it?</span><${WhoPicker} value=${f.answer} onPick=${answer => set({ ...f, answer })} /></div>`}
+      : html`<div class="field"><span>Who is it?</span><${WhoPicker} ...${{ id, g }} value=${f.answer} onPick=${answer => set({ ...f, answer })} /></div>`}
     <div class="row"><${Field} label="Points"><input type="number" inputmode="numeric" placeholder=${g.points} value=${f.points ?? ''} onInput=${put('points')} /><//>
       <${Field} label="Time limit"><${TimeSelect} same=${`Same as game (${timeText(secondsFor({}, g))})`} value=${f.seconds} onChange=${seconds => set({ ...f, seconds })} /><//></div>
     <div class="row end"><button class="btn">Save question</button></div></form><//>`;
@@ -306,7 +319,17 @@ function award(ctx, act, by, who, slot, v) {
   for (const p in ctx.players) if (own ? own.members?.[p] : ctx.players[p].team === who) up[`scores/${p}/${act}/tm_${slot}`] = v;
   return up;
 }
-function setPoints(ctx, act, by, id, slot, value) { dropReplay(act); return change(ctx, award(ctx, act, by, id, slot, int(value) || null)); }
+// A star number typed by the host would hide new points, so changing points by hand makes the stars automatic again.
+const unfix = (ctx, act, up) => ({ ...up, ...Object.fromEntries(Object.keys(up).map(k => k.split('/')).filter(([r, p]) => r === 'scores' && ctx.fix[p]?.[act] !== undefined).map(([, p]) => [`fix/${p}/${act}`, null])) });
+function setPoints(ctx, act, by, id, slot, value) { dropReplay(act); return change(ctx, unfix(ctx, act, award(ctx, act, by, id, slot, int(value) || null))); }
+function setEntry(ctx, p, act, slot, value) { dropReplay(act); return change(ctx, unfix(ctx, act, { [`scores/${p}/${act}/${slot}`]: int(value) || null })); }
+function resetPoints(ctx, who, acts) {
+  const up = {}, every = playing(ctx.players).every(p => who.includes(p));
+  for (const act of acts) { dropReplay(act); for (const p of who) { if (ctx.scores[p]?.[act]) up[`scores/${p}/${act}`] = null; if (ctx.fix[p]?.[act] !== undefined) up[`fix/${p}/${act}`] = null; }
+    if (every) for (const t in ctx.teamScores) if (ctx.teamScores[t][act]) up[`teamScores/${t}/${act}`] = null; }
+  if (acts.length === Object.keys(ctx.games).length) for (const p of who) if (ctx.fix[p]?.[bonusKey(ctx.mode)]) up[`fix/${p}/${bonusKey(ctx.mode)}`] = null;
+  return Object.keys(up).length ? change(ctx, up) : Promise.resolve();
+}
 const boardTeams = (ctx, act) => ctx.games[act]?.teams && ctx.games[act].by === 't' ? gameTeams(ctx.games[act], ctx.players, ctx.teams) : ctx.teams;
 
 // "3 teams" or "2 per team", always with the sizes that come out of it.
@@ -544,7 +567,7 @@ function FairCard() {
 }
 
 function Overview() {
-  const ctx = useHost(), { players, teams, scores, valid, validTeams, games, labels } = ctx, [act, setAct] = useState(''), [who, setWho] = useState(null), [mode, setBy] = useState('p');
+  const ctx = useHost(), { players, teams, scores, valid, validTeams, games, labels } = ctx, [act, setAct] = useState(''), [who, setWho] = useState(null), [mode, setBy] = useState('p'), [reset, setReset] = useState(false);
   const shown = boardTeams(ctx, act), by = Object.keys(shown).length ? mode : 'p', raw = totals(players, shown, valid, validTeams, act || undefined, games), night = Object.fromEntries(Object.entries(ctx.night).map(([p, n]) => [p, nightTotal(n)])), t = act ? raw : { p: night, t: ctx.plain ? raw.t : teamStars(players, shown, ctx.night) }, plainNow = !!act || ctx.plain, list = by === 'p' ? ranking(players, t.p) : ranking(shown, t.t);
   const announce = async () => {
     if (!await ask('Announce the winners?', 'Every phone and the TV will show the top 3 places with names and points.', 'Announce')) return;
@@ -552,23 +575,50 @@ function Overview() {
     save({ live: { screen: 'podium', unit: ctx.plain ? 'pts' : 'stars', top: top(ranking(players, all.p)), ...(Object.keys(teams).length ? { teams: top(ranking(teams, all.t)) } : {}) } });
   };
   const p = players[who];
-  return html`<div class="stack"><h1>Scores</h1><p class="muted">Only you see this page. Players see just their own.</p><div class="split"><div class="stack">
+  return html`<div class="stack"><div class="row between wrap"><h1>Scores</h1><div class="row"><button class="btn small ghost" disabled=${!playing(players).length} onClick=${() => setReset(true)}>Reset points</button><${Undo} /></div></div><p class="muted">Only you see this page. Tap a player to change, correct or remove any of their points.</p><div class="split"><div class="stack">
     <${Field} label="Show"><select value=${act} onChange=${e => setAct(e.target.value)}><option value="">All games together</option>${sorted(games).map(g => html`<option value=${g.id}>${g.title}</option>`)}</select><//>
     ${Object.keys(shown).length > 0 && html`<${Seg} label="Rank" value=${by} onChange=${setBy} options=${[['p', 'Players'], ['t', 'Teams']]} />`}
     <ol class="lines card board">${list.map(x => html`<li key=${x.id}><button disabled=${by === 't'} onClick=${() => setWho(x.id)}><i>${x.rank}</i><span><${Ico} of=${x.emoji || 'users'} /> ${x.name}</span><b><${Stars} n=${x.pts} plain=${plainNow} /></b></button></li>`)}</ol>
     ${!list.length && html`<p class="muted">Nobody has joined yet.</p>`}
     <button class="btn big" disabled=${!list.length} onClick=${announce}>Announce the winners</button></div>
     <${FairCard} /></div>
-    ${p && html`<${Modal} title=${p.name} icon=${p.emoji} onClose=${() => setWho(null)}><div class="stack"><div class="row between"><b>Total</b><b><${Stars} n=${night[who]} plain=${ctx.plain} /></b></div>
-      ${sorted(games).filter(g => scores[who]?.[g.id] || ctx.fix[who]?.[g.id] !== undefined).map(g => { const fixed = ctx.fix[who]?.[g.id] !== undefined; return html`<section class="gamescore"><div class="row between"><h3><${Ico} of=${g.emoji} /> ${g.title}</h3>${ctx.plain ? html`<b>${fmt(gameTotal(valid[who]?.[g.id]))}</b>`
-          : html`<div class="row">${fixed && html`<button class="btn small ghost" onClick=${() => change(ctx, { [`fix/${who}/${g.id}`]: null })}>Automatic</button>`}<${NumberBox} value=${ctx.night[who]?.[g.id] || 0} label=${`Stars in ${g.title}`} onSet=${v => change(ctx, { [`fix/${who}/${g.id}`]: v })} /><${Ico} of="star" label="stars" /></div>`}</div>
-        <details><summary><small>${fmt(gameTotal(valid[who]?.[g.id]))} points in this game${fixed && !ctx.plain ? ', stars set by you' : ''}</small></summary><ul class="lines">${Object.entries(scores[who]?.[g.id] || {}).map(([s, v]) => { const k = slotOf(s), l = labels[g.id]?.[k], off = g.skip?.[k]; return html`<li class=${off ? 'off' : ''}><span>${l ? `${l.n}. ${l.prompt || 'Photo'}` : g.tasks?.[k]?.title || 'Extra points'}${k !== s ? ' (team)' : ''}${off && html`<small>Does not count</small>`}</span><b>${signed(v)}</b></li>`; })}</ul></details></section>`; })}
-      ${!scores[who] && html`<p class="muted">No points yet.</p>`}
-      <div class="row between"><span>Bonus or penalty for the whole night</span><${NumberBox} value=${ctx.fix[who]?.bonus || 0} label="Bonus" onSet=${v => change(ctx, { [`fix/${who}/bonus`]: v || null })} /></div><${Undo} /></div><//>`}</div>`;
+    ${p && html`<${PersonPoints} who=${who} onClose=${() => setWho(null)} />`}${reset && html`<${ResetPoints} start=${act} onClose=${() => setReset(false)} />`}</div>`;
+}
+
+// Every single entry of one player. All of it can be typed over or removed, in every game and at any time.
+function PersonPoints({ who, onClose }) {
+  const ctx = useHost(), { players, games, scores, valid, labels, plain, night, fix, mode } = ctx, p = players[who], bonus = bonusKey(mode);
+  if (!p) return null;
+  const rows = g => { // questions and rounds in order, also those without points, so points can be given afterwards
+    const own = scores[who]?.[g.id] || {}, known = isQuiz(g) ? Object.entries(labels[g.id] || {}).sort((a, b) => a[1].n - b[1].n).map(([k, l]) => [k, `${l.n}. ${l.prompt || 'Photo'}`]) : sorted(g.tasks).map(t => [t.id, t.title]);
+    const list = known.flatMap(([k, t]) => { const has = [k, 'tm_' + k].filter(s => own[s] !== undefined); return (has.length ? has : [k]).map(s => [s, t + (s === k ? '' : ' (team)')]); });
+    return [...list, ...Object.keys(own).filter(s => s !== 'm' && !list.some(([x]) => x === s)).map(s => [s, 'Other points']), ['m', 'Extra points']];
+  };
+  const reset = async (acts, text) => { await resetPoints(ctx, [who], acts); toast(text); };
+  return html`<${Modal} title=${p.name} icon=${p.emoji} onClose=${onClose}><div class="stack"><div class="row between"><b>Total</b><b class="big"><${Stars} n=${nightTotal(night[who])} plain=${plain} /></b></div>
+    ${sorted(games).map(g => { const all = gameTotal(valid[who]?.[g.id]), own = scores[who]?.[g.id] || {}, fixed = fix[who]?.[g.id] !== undefined; return html`<section class="gamescore" key=${g.id}>
+      <div class="row between"><h3><${Ico} of=${g.emoji} /> ${g.title}</h3><div class="row"><${NumberBox} value=${all} label=${`Points in ${g.title}`} onSet=${v => setEntry(ctx, who, g.id, 'm', (own.m || 0) + v - all)} /><small>pts</small></div></div>
+      ${!plain && html`<div class="row between"><small>${fixed ? 'Stars, set by you' : 'Stars, automatic'}</small><div class="row">${fixed && html`<button class="btn small ghost" onClick=${() => change(ctx, { [`fix/${who}/${g.id}`]: null })}>Automatic</button>`}<${NumberBox} value=${night[who]?.[g.id] || 0} label=${`Stars in ${g.title}`} onSet=${v => change(ctx, { [`fix/${who}/${g.id}`]: v })} /><${Ico} of="star" label="stars" /></div></div>`}
+      <details><summary><small>Every ${isQuiz(g) ? 'question' : g.kind === 'buzz' ? 'song' : byTap(g) ? 'game' : 'round'}</small></summary><ul class="lines entries">${rows(g).map(([s, t]) => { const off = g.skip?.[slotOf(s)], v = own[s] || 0; return html`<li key=${s} class=${off ? 'off' : ''}><span>${t}${off && html`<small>Does not count</small>`}</span>
+          <${NumberBox} value=${v} label=${`${g.title}: ${t}`} onSet=${n => setEntry(ctx, who, g.id, s, n)} /><button class="icon danger" aria-label=${`Remove points: ${g.title}, ${t}`} disabled=${!v} onClick=${() => setEntry(ctx, who, g.id, s, 0)}><${Ico} of="x" /></button></li>`; })}</ul>
+        <button class="btn small ghost danger" disabled=${!Object.keys(own).length && !fixed} onClick=${() => reset([g.id], `${p.name} is at 0 in ${g.title}`)}>Reset ${g.title}</button></details></section>`; })}
+    <div class="row between"><span>Bonus or penalty for the whole night</span><${NumberBox} value=${fix[who]?.[bonus] || 0} label="Bonus" onSet=${v => change(ctx, { [`fix/${who}/${bonus}`]: v || null })} /></div>
+    <div class="row between"><button class="btn ghost danger" onClick=${() => reset(Object.keys(games), `${p.name} is at 0`)}>Reset all their points</button><${Undo} /></div></div><//>`;
+}
+
+// One player, some players or everyone, in one game or in all of them.
+function ResetPoints({ start, onClose }) {
+  const ctx = useHost(), { players, games, valid, mode } = ctx, all = playing(players).sort((a, b) => byName(players[a].name, players[b].name)), [sel, setSel] = useState([]), [act, setAct] = useState(start || '');
+  const chosen = sel.filter(p => all.includes(p)), acts = act ? [act] : Object.keys(games), pts = p => acts.reduce((n, a) => n + gameTotal(valid[p]?.[a]), 0);
+  const go = async () => { await resetPoints(ctx, chosen, acts); toast(`${plural(chosen.length, 'player')} set to 0. Use Undo to bring the points back.`); onClose(); };
+  return html`<${Modal} title="Reset points" onClose=${onClose}><div class="stack"><${Field} label="In"><select value=${act} onChange=${e => setAct(e.target.value)}><option value="">All games${mode === 'try' ? ' of the try-out' : ''}</option>${sorted(games).map(g => html`<option value=${g.id}>${g.title}</option>`)}</select><//>
+    <div class="row between"><b>Who</b><button class="btn small ghost" onClick=${() => setSel(chosen.length === all.length ? [] : all)}>${chosen.length === all.length ? 'Select nobody' : 'Select everyone'}</button></div>
+    <div class="picks">${all.map(p => html`<button key=${p} aria-pressed=${chosen.includes(p)} onClick=${() => setSel(chosen.includes(p) ? chosen.filter(x => x !== p) : [...chosen, p])}><${Ico} of=${players[p].emoji} /> ${players[p].name}<small class="block">${fmt(pts(p))} pts</small></button>`)}</div>
+    <button class="btn big stop" disabled=${!chosen.length} onClick=${go}>${chosen.length ? `Reset ${plural(chosen.length, 'player')} to 0` : 'Choose who to reset'}</button></div><//>`;
 }
 
 function People() {
-  const { players, teams, online, hosts, uid, logins, valid, night, plain } = useHost(), [pins, setPins] = useState(false), twice = sameNames(players), [guest, setGuest] = useState(''), [size, setN] = useState(null), [who, setWho] = useState(null);
+  const { players, teams, online, hosts, uid, logins, valid, night, plain } = useHost(), [points, setPoint] = useState(null), [pins, setPins] = useState(false), twice = sameNames(players), [guest, setGuest] = useState(''), [size, setN] = useState(null), [who, setWho] = useState(null);
   const list = Object.entries(players).sort((a, b) => a[1].name.localeCompare(b[1].name)), teamList = sorted(teams), p = players[who], count = playing(players).length, value = size ?? String(Math.min(teamList.length > 1 ? teamList.length : 3, Math.max(2, count))), n = picked(value, count);
   const make = async () => {
     if (teamList.length && !await ask('Make new teams?', 'Everyone is shuffled again. Points stay as they are.', 'Shuffle')) return;
@@ -597,7 +647,8 @@ function People() {
         ${!logins[who] && html`<p class="muted">${p.name} logged in before PINs were saved. They can type it once on their start screen or under My scores.</p>`}`}
       <${Field} label="Team"><select value=${p.team || ''} onChange=${e => save({ [`players/${who}/team`]: e.target.value || null })}><option value="">No team</option>${teamList.map(t => html`<option value=${t.id}>${t.name}</option>`)}</select><//>
       ${!p.guest && who !== uid && html`<button class="btn ghost" onClick=${() => save(hosts[who] ? { [`hosts/${who}`]: null } : { [`hosts/${who}`]: true })}>${hosts[who] ? 'Stop being a co-host' : 'Make co-host (sees all answers and scores)'}</button>`}
-      ${who !== uid && html`<button class="btn ghost danger" onClick=${() => remove(who)}>Remove from the party</button>`}</div><//>`}</div>`;
+      ${!p.hidden && html`<button class="btn ghost" onClick=${() => { setPoint(who); setWho(null); }}>Change their points</button>`}
+      ${who !== uid && html`<button class="btn ghost danger" onClick=${() => remove(who)}>Remove from the party</button>`}</div><//>`}${points && html`<${PersonPoints} who=${points} onClose=${() => setPoint(null)} />`}</div>`;
 }
 
 // Everything back to zero. Questions, photos, rounds, songs and notes always stay.
@@ -607,8 +658,14 @@ function NewNight() {
   const go = async everyone => {
     setBusy(true);
     const [answers, said] = await Promise.all([run(read('answers')), run(read('said'))]), or = x => Object.keys(x).length ? x : null;
-    const up = { fix: null, night: null, said: null, scores: null, teamScores: null, answers: null, labels: null, buzz: null, viewer: null, live: { screen: 'lobby' }, ...Object.assign({}, ...Object.entries(games).map(([id, g]) => fresh(id, g))) };
-    const old = { fix: or(ctx.fix), said: said ?? null, scores: or(scores), teamScores: or(teamScores), answers: answers ?? null, labels: or(labels), ...Object.fromEntries(Object.entries(games).map(([id, g]) => [`activities/${id}`, g])) };
+    const gone = everyone ? guests : [], ids = Object.keys(games), wipe = {}, was = {}, roots = { scores, teamScores, said: said || {}, fix: ctx.fix };
+    for (const id of ids) { wipe[`labels/${id}`] = null; was[`labels/${id}`] = labels[id] ?? null; wipe[`answers/${id}`] = null; was[`answers/${id}`] = answers?.[id] ?? null; }
+    for (const [root, all] of Object.entries(roots)) for (const who in all) {
+      if (root !== 'teamScores' && gone.includes(who)) { wipe[`${root}/${who}`] = null; was[`${root}/${who}`] = all[who]; continue; } // someone who leaves takes all their points with them
+      for (const k of root === 'fix' ? [...ids, bonusKey(ctx.mode)] : ids) if (all[who][k] !== undefined) { wipe[`${root}/${who}/${k}`] = null; was[`${root}/${who}/${k}`] = all[who][k]; }
+    }
+    const up = { ...wipe, buzz: null, viewer: null, live: { screen: 'lobby' }, ...Object.assign({}, ...Object.entries(games).map(([id, g]) => fresh(id, g))) };
+    const old = { ...was, ...Object.fromEntries(Object.entries(games).map(([id, g]) => [`activities/${id}`, g])) };
     if (everyone) {
       up.teams = null; old.teams = or(teams);
       for (const id in games) if (games[id].teams) { Object.keys(up).filter(k => k.startsWith(`activities/${id}/teams/`)).forEach(k => delete up[k]); up[`activities/${id}/teams`] = null; }
@@ -619,7 +676,7 @@ function NewNight() {
     setBusy(false);
   };
   return html`<button class="btn" onClick=${() => setOpen(true)}>Start a new game night</button>
-    ${open && html`<${Modal} title="Start a new game night?" onClose=${() => setOpen(false)}><div class="stack"><p>All points and answers are cleared and every game starts again. Your questions, photos, songs and notes stay.</p>
+    ${open && html`<${Modal} title="Start a new game night?" onClose=${() => setOpen(false)}><div class="stack"><p>${ctx.mode === 'try' ? 'This is only for the try-out. The real game stays as it is. ' : 'This is for the real game. The try-out stays as it is. '}All points and answers are cleared and every game starts again. Your questions, photos, songs and notes stay.</p>
       <button class="btn big" disabled=${busy} onClick=${() => go(false)}>Same players, 0 points</button>
       <button class="btn ghost danger" disabled=${busy} onClick=${() => go(true)}>New players, remove ${plural(guests.length, 'player')}</button>
       <p class="muted">Removed players can join again with the same link. Pressed it by mistake? Use Undo under Games before you start playing or refresh this page.</p></div><//>`}`;

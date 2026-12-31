@@ -1,20 +1,20 @@
 import { useState, useEffect, useRef } from '../vendor/preact-htm.js';
 import { html, Garland, Countdown, Timer, Prompt, Photo, Podium, QR, joinUrl, LETTERS, Ico, Stars, plural } from './ui.js';
 import { useDb } from './store.js';
-import { sorted } from './live.js';
+import { sorted, useGames } from './live.js';
 import { totals, ranking, countedAll, progress, viewerMode, koLeft, koRounds, fmt, byTap, ordinal, rkLeft, byName, gameTeams, matchWho, nightAll, nightTotal, teamStars } from './logic.js';
 
 // The viewer: the big screen for everyone in the room. Points appear here only when the host shows the leaderboard or the
 // winners. The leaderboard is read with the host's own login, so a guest who opens this page cannot see it.
 export function TV({ me, isHost }) {
-  const live = useDb('live') || {}, players = useDb('players') || {}, games = useDb('activities') || {}, viewer = useDb('viewer'), teams = useDb('teams') || {};
+  const live = useDb('live') || {}, players = useDb('players') || {}, games = useGames() || {}, viewer = useDb('viewer'), teams = useDb('teams') || {};
   const stats = { labels: useDb('labels'), quiz: useDb(isHost ? 'quiz' : null), scores: useDb(isHost ? 'scores' : null), teamScores: useDb(isHost ? 'teamScores' : null) };
   const order = useDb(live.buzz ? `buzz/${live.buzz.id}` : null) || {};
   const list = Object.entries(players).filter(([, p]) => !p.hidden), game = games[live.act], mode = viewerMode(viewer, live);
   const buzzed = Object.entries(order).sort((a, b) => a[1] - b[1]).filter(([id]) => players[id]);
   const match = byTap(game) ? game.tasks?.[game.cur] || {} : null, who = match && matchWho(game, match, players, teams).who;
   const all = sorted(games).map(g => ({ ...g, ...progress(g.id, g, stats), now: live.act === g.id }));
-  return html`<div class="tv"><${Garland} /><div class="tvmain">
+  return html`<div class="tv"><${Garland} />${useDb('settings')?.mode === 'try' && html`<p class="trynote">Try-out. These points do not count.</p>`}<div class="tvmain">
     ${mode === 'board' ? html`<${Board} ...${{ viewer, players, games, isHost, stats }} />`
       : mode === 'progress' ? html`<${Progress} all=${all} />`
       : live.screen === 'quiz' ? html`<div class="tvq"><div class="row between muted"><span><${Ico} of=${game?.emoji} /> ${game?.title}</span><span>Question ${live.n} of ${live.total}</span></div>
@@ -62,7 +62,7 @@ function Board({ viewer, players, games, isHost, stats }) {
   const party = useDb('teams') || {}, act = games[viewer.act] ? viewer.act : undefined, teams = act && games[act].teams && games[act].by === 't' ? gameTeams(games[act], players, party) : party;
   const fix = useDb(isHost ? 'fix' : null), settings = useDb('settings'), stars = !act && !settings?.plain;
   if (!isHost) return html`<div class="stage"><h1>Leaderboard</h1><p class="big">Log in as the host on this screen to show it.</p></div>`;
-  const night = nightAll({ ...stats, players, games, scores: countedAll(stats.scores, games), teamScores: countedAll(stats.teamScores, games), fix, plain: settings?.plain });
+  const night = nightAll({ ...stats, players, games, scores: countedAll(stats.scores, games), teamScores: countedAll(stats.teamScores, games), fix, plain: settings?.plain, mode: settings?.mode });
   const t = !act ? { p: Object.fromEntries(Object.entries(night).map(([p, n]) => [p, nightTotal(n)])), t: stars ? teamStars(players, teams, night) : totals(players, teams, countedAll(stats.scores, games), countedAll(stats.teamScores, games), undefined, games).t } : totals(players, teams, countedAll(stats.scores, games), countedAll(stats.teamScores, games), act, games), team = viewer.by === 't' && Object.keys(teams).length > 0;
   const list = team ? ranking(teams, t.t) : ranking(players, t.p), cols = list.length > 30 ? 4 : list.length > 16 ? 3 : list.length > 8 ? 2 : 1;
   return html`<div class="stage"><h1>${act ? html`<${Ico} of=${games[act].emoji} /> ${games[act].title}` : 'Leaderboard'}</h1>

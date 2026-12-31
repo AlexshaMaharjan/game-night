@@ -122,3 +122,7 @@ details summary{display:flex;justify-content:space-between;align-items:center;ga
 .host .split{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:20px}.host .gamegrid{grid-template-columns:1fr 1fr}.host .actionbar{bottom:0;padding-bottom:20px}}
 .present .split{grid-template-columns:minmax(0,1fr)!important}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.confetti{display:none}}
+
+/* Try-out mode and the score editor */
+.trynote{text-align:center;padding:7px 16px;background:var(--line);color:var(--cream);font-size:.92rem;font-weight:600}.pill.try{background:var(--gold);color:var(--ink);margin-left:6px}
+.big>.stars{font-size:1.3rem}.gamescore{display:grid;gap:6px}.gamescore h3{flex:1;min-width:0}.gamescore .btn.danger{margin-top:8px}.entries li{padding:5px 0}.host>.trynote{grid-column:1/-1}

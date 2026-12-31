@@ -9,6 +9,8 @@ A phone-based party game app. Everyone opens one link, logs in with a name and P
 - **Any other game:** the host enters points by hand, per round, player or team.
 - **Solo or teams, per game:** the host picks solo or teams for each game and lets the app make random, even teams, by number of teams or by people per team.
 - **Fair stars:** points decide who is good in one game, then every game gives a limited number of stars. So one game with many questions, or one huge score, cannot decide the night. The host can change how much each game counts, correct any player, or switch to plain points.
+- **Try-out and real game:** two separate sets of games, questions and points. The host switches between them under Games, and nothing is mixed or lost.
+- **Correcting points:** the host can change or remove every single entry of a player, or reset some or all players, with undo.
 - **Presenter mode:** the host sees the controls and a preview, while the viewer on the TV shows the game, the progress or the leaderboard.
 - **Privacy:** phones show only a player's own points. The leaderboard appears on the viewer only when the host picks it.
 - **PINs:** login names and PINs are stored where only hosts can read them, so the host can help someone who forgot theirs. Tell players not to reuse an important PIN.

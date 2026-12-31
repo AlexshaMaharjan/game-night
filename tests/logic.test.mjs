@@ -146,7 +146,7 @@ test('fair stars: every game is capped, one huge score cannot decide the night',
   assert.deepEqual(L.fairGame({ kind: 'rank' }, { a: 120, b: 60, c: 0 }, 1), { a: 60, b: 30, c: 0 });
   assert.deepEqual(L.fairGame({ kind: 'rank' }, { a: 12000, b: 6000, c: 0 }, 1), { a: 60, b: 30, c: 0 }); // the size of the numbers does not matter
   assert.equal(L.fairGame({ kind: 'buzz' }, { a: 10, b: 0 }, 1).a, 10); assert.equal(L.fairGame({ kind: 'buzz' }, { a: 10, b: 0 }, 20).a, 80); // one song is only a small part
-  assert.deepEqual(L.fairGame({ kind: 'quiz' }, { a: 5, b: 5 }, 10), { a: 100, b: 100 }); assert.deepEqual(L.fairGame({ kind: 'quiz' }, { a: -5, b: 0 }, 10), { a: 0, b: 0 }); assert.deepEqual(L.fairGame({ kind: 'quiz' }, { a: 5 }, 10), { a: 100 });
+  assert.deepEqual(L.fairGame({ kind: 'quiz' }, { a: 5, b: 5 }, 10), { a: 100, b: 100 }); assert.deepEqual(L.fairGame({ kind: 'quiz' }, { a: -5, b: 0 }, 10), { a: -50, b: 0 }); assert.deepEqual(L.fairGame({ kind: 'quiz' }, { a: 5 }, 10), { a: 100 });
 });
 test('stars of the night: host corrections, bonus, uncounted rounds, plain points', () => {
   const x = { players: { a: { name: 'A' }, b: { name: 'B' }, h: { hidden: true } }, games: { r: { kind: 'rank', tasks: { m: { done: true } } }, q: { kind: 'manual', worth: 30, turns: 2, tasks: { t1: {}, t2: {} }, skip: { t2: true } } }, scores: { a: { r: { m: 5 }, q: { t1: 4 } }, b: { r: { m: 0 } } } };
@@ -156,3 +156,12 @@ test('stars of the night: host corrections, bonus, uncounted rounds, plain point
   assert.deepEqual(L.teamStars({ a: { team: 't' }, b: { team: 't' } }, { t: {} }, { a: { r: 60 }, b: { r: 20 } }), { t: 40 });
 });
 test('host passwords need length, letters and numbers', () => { for (const p of ['1234', 'hostpassword', '1234567890', 'short1']) assert(!L.strongPassword(p), p); for (const p of ['lamplight2027', 'नमस्तेसाथी123']) assert(L.strongPassword(p), p); });
+test('points below zero cost stars, but never more than half the game', () => {
+  assert.deepEqual(L.fairGame({ kind: 'buzz' }, { a: 10, b: -5, c: 0 }, 1), { a: 10, b: -2, c: 0 }); assert.equal(L.fairGame({ kind: 'buzz' }, { a: 10, b: -9999, c: 0 }, 8).b, -40); assert.equal(L.fairGame({ kind: 'buzz' }, { a: 1000, b: -1, c: 0 }, 1).b, -1);
+});
+test('try-out and real game are kept apart', () => {
+  const games = { t: { kind: 'rank', try: true, tasks: { m: { done: true } } }, r: { kind: 'rank', tasks: { m: { done: true } } } }, scores = { a: { t: { m: 5 }, r: { m: 3 } } }, fix = { a: { bonus: 2, tryBonus: 7 } }, players = { a: { name: 'A' } };
+  const at = mode => { const g = L.inMode(games, mode); return L.nightAll({ players, games: g, scores: L.countedAll(scores, g), fix, plain: true, mode }); };
+  assert.deepEqual(at('try'), { a: { t: 5, bonus: 7 } }); assert.deepEqual(at(undefined), { a: { r: 3, bonus: 2 } });
+  assert.deepEqual(L.namesFor({ names: ['Nisha S', 'Nisha N'] }, { x: { name: 'Zed' } }, ['Old']), ['Nisha N', 'Nisha S']); assert.deepEqual(L.namesFor({}, { x: { name: 'Zed' } }, ['Old']), ['Old', 'Zed']);
+});

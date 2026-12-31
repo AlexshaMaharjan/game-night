@@ -1,20 +1,21 @@
 import { useState, useEffect } from '../vendor/preact-htm.js';
 import { html, Garland, Countdown, Timer, Prompt, Photo, Podium, LETTERS, AVATARS, Ico, IconPick, Stars, signed, plural, toast } from './ui.js';
 import { iconOf } from './icons.js';
+import { useGames } from './live.js';
 import { useDb, useNow, write, serverTimestamp, logout, confirmPin, typed } from './store.js';
 import { gameTotal, playerTotal, norm, fmt, counted, slotOf, koRounds, koScores, nightTotal, worthOf, byTap, ordinal, rkPoints, gameTeams, sideMap, matchWho } from './logic.js';
 
 export function Player({ uid, me, isHost }) {
-  const live = useDb('live') || {}, scores = useDb(`scores/${uid}`), games = useDb('activities') || {}, teams = useDb('teams') || {};
+  const live = useDb('live') || {}, scores = useDb(`scores/${uid}`), games = useGames() || {}, teams = useDb('teams') || {};
   const [tab, setTab] = useState('play');
   useEffect(() => { setTab('play'); }, [live.qid, live.screen, live.buzz?.id]);
   useEffect(() => { scrollTo(0, 0); }, [tab, live.screen, live.qid]);
-  const night = useDb(`night/${uid}`), plain = useDb('settings')?.plain, valid = counted(scores, games), total = plain ? playerTotal(valid) + (night?.bonus || 0) : nightTotal(night), game = games[live.act], players = useDb('players') || {};
+  const night = useDb(`night/${uid}`), { plain, mode } = useDb('settings') || {}, valid = counted(scores, games), total = plain ? playerTotal(valid) + (night?.bonus || 0) : nightTotal(night), game = games[live.act], players = useDb('players') || {};
   // During a game: the team for that game, or none when it is played solo. Otherwise the party team.
   const inGame = game?.by === 't' ? gameTeams(game, players, teams, live.set ?? undefined) : null, side = live.sides?.[uid] || sideMap(inGame)[uid], mates = inGame?.[side], team = game ? mates : teams[me?.team];
   return html`<div class="phone">
     <header class="top"><span class="face"><${Ico} of=${me?.emoji} /></span><div><b>${me?.name}</b>${team && html`<small style=${`color:${team.color}`}>${team.name}</small>`}</div>
-      <button class="total" onClick=${() => setTab('mine')} aria-label=${`Your total: ${total} ${plain ? 'points' : 'stars'}`}>${plain ? html`${fmt(total)}<small>pts</small>` : html`<${Stars} n=${total} />`}</button></header><${Garland} />
+      <button class="total" onClick=${() => setTab('mine')} aria-label=${`Your total: ${total} ${plain ? 'points' : 'stars'}`}>${plain ? html`${fmt(total)}<small>pts</small>` : html`<${Stars} n=${total} />`}</button></header><${Garland} />${mode === 'try' && html`<p class="trynote">Try-out. These points do not count.</p>`}
     <main>${tab === 'mine' ? html`<${MyScores} ...${{ uid, me, scores, valid, games, total, isHost, night, plain }} />`
       : live.screen === 'quiz' ? html`<${Question} key=${live.qid + live.startsAt} ...${{ uid, live, scores, game, team: live.sides?.[uid] ? team : null }} />`
       : live.screen === 'game' ? html`<${PhysicalGame} ...${{ uid, live, game, scores: valid, teams, mates, side }} />`

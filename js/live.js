@@ -1,9 +1,15 @@
 import { useEffect, useRef } from '../vendor/preact-htm.js';
 import { useDb, read, patch, now } from './store.js';
-import { countedAll, nightAll, isRight, answerPoints, correctText, nameOptions, waitingFor, secondsFor, currentSet, teamVote } from './logic.js';
+import { inMode, countedAll, nightAll, isRight, answerPoints, correctText, nameOptions, waitingFor, secondsFor, currentSet, teamVote } from './logic.js';
 import { run } from './ui.js';
 
 export const sorted = map => Object.entries(map || {}).map(([id, x]) => ({ id, ...x })).sort((a, b) => a.order - b.order);
+
+// Only the games of the current mode, so the try-out never touches the real game.
+export function useGames() {
+  const games = useDb('activities'), settings = useDb('settings');
+  return games === undefined || settings === undefined ? undefined : inMode(games, settings?.mode);
+}
 
 // `sides` is {player: team} when the question is played in teams. It is fixed at the start, so a shuffle cannot change an open question.
 export async function startQuestion(act, game, qid, quiz, roster, { scores, teamScores, players }, sides) {
@@ -77,9 +83,9 @@ export function LiveDriver() {
 
 // Players cannot see other people's points, so the host's screen works out the stars and gives each player only their own.
 export function StarKeeper() {
-  const [players, games, scores, teamScores, quiz, labels, fix, settings, night] = ['players', 'activities', 'scores', 'teamScores', 'quiz', 'labels', 'fix', 'settings', 'night'].map(p => useDb(p));
+  const [players, games, scores, teamScores, quiz, labels, fix, settings, night] = ['players', 'activities', 'scores', 'teamScores', 'quiz', 'labels', 'fix', 'settings', 'night'].map(p => p === 'activities' ? useGames() : useDb(p));
   const ready = [players, games, scores, teamScores, quiz, labels, fix, settings, night].every(x => x !== undefined) && players && games;
-  const want = ready ? nightAll({ players, games, scores: countedAll(scores, games), teamScores: countedAll(teamScores, games), quiz, labels, fix, plain: settings?.plain }) : null;
+  const want = ready ? nightAll({ players, games, scores: countedAll(scores, games), teamScores: countedAll(teamScores, games), quiz, labels, fix, plain: settings?.plain, mode: settings?.mode }) : null;
   const up = {};
   if (ready) for (const p of new Set([...Object.keys(want), ...Object.keys(night || {})])) if (!same(want[p], night?.[p])) up[`night/${p}`] = want[p] && Object.keys(want[p]).length ? want[p] : null;
   const key = JSON.stringify(up);

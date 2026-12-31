@@ -76,21 +76,21 @@ export const worthOf = g => g?.worth ?? FAIR[g?.kind]?.worth ?? 100;
 export const turnsOf = g => Math.max(1, g?.turns ?? FAIR[g?.kind]?.turns ?? 1);
 // Half for the place, half for the points compared with the best. One lucky or huge score can win a game but never the whole night.
 export function fairShare(points) {
-  const all = Object.values(points), best = Math.max(0, ...all), out = {};
+  const all = Object.values(points), best = Math.max(0, ...all), size = Math.max(1, ...all.map(Math.abs)), out = {};
   for (const [id, x] of Object.entries(points)) {
     const above = all.filter(y => y > x).length;
-    out[id] = x > 0 ? (1 - above / Math.max(1, all.length - 1)) / 2 + x / best / 2 : 0;
+    out[id] = x > 0 ? (1 - above / Math.max(1, all.length - 1)) / 2 + x / best / 2 : x / size / 2; // below zero costs stars too, at most half of what the game can give
   }
   return out;
 }
 export function fairGame(g, points, played) {
   const worth = worthOf(g) * Math.min(1, played / turnsOf(g));
-  return Object.fromEntries(Object.entries(fairShare(points)).map(([id, x]) => [id, Math.round(x * worth)]));
+  return Object.fromEntries(Object.entries(fairShare(points)).map(([id, x]) => [id, x < 0 && worth ? Math.min(-1, Math.round(x * worth)) : Math.round(x * worth)]));
 }
 
 // Stars of the night for everyone: { player: { game: stars, bonus } }. The host can fix the stars of one player in one game or add a bonus.
 // `plain` switches fair scoring off, then every point simply counts as it is.
-export function nightAll({ players, games, scores, teamScores, quiz, labels, fix, plain }) {
+export function nightAll({ players, games, scores, teamScores, quiz, labels, fix, plain, mode }) {
   const out = {}, on = Object.keys(players || {}).filter(p => !players[p].hidden);
   for (const p of on) out[p] = {};
   for (const [id, g] of Object.entries(games || {})) {
@@ -103,9 +103,12 @@ export function nightAll({ players, games, scores, teamScores, quiz, labels, fix
     }
     for (const p of on) { const v = (!plain ? fix?.[p]?.[id] : undefined) ?? stars[p]; if (v || fix?.[p]?.[id] === 0) out[p][id] = v; }
   }
-  for (const p of on) if (fix?.[p]?.bonus) out[p].bonus = fix[p].bonus;
+  for (const p of on) if (fix?.[p]?.[bonusKey(mode)]) out[p].bonus = fix[p][bonusKey(mode)];
   return out;
 }
+// Two separate worlds: games marked `try` are for the try-out, all others are the real game. Each keeps its own questions, answers and points.
+export const inMode = (games, mode) => Object.fromEntries(Object.entries(games || {}).filter(([, g]) => !!g.try === (mode === 'try')));
+export const bonusKey = mode => mode === 'try' ? 'tryBonus' : 'bonus';
 export const nightTotal = n => Object.values(n || {}).reduce((a, b) => a + b, 0);
 // A team's stars are the average of its members, so a bigger team has no advantage.
 export const teamStars = (players, teams, night) => Object.fromEntries(Object.entries(teams || {}).map(([id, t]) => {
@@ -191,6 +194,9 @@ export function peopleNames(players, roster, ...extra) {
   return [...seen.values()].sort((a, b) => a.localeCompare(b));
 }
 
+// A game with its own name list offers only those names. Otherwise everyone who joined is included.
+export const namesFor = (g, players, roster, ...extra) => g?.names ? peopleNames({}, g.names, ...extra) : peopleNames(players, roster, ...extra);
+
 export function nameOptions(roster, correct, limit) {
   const others = [...new Set(roster || [])].filter(n => n && n !== correct);
   const picked = limit ? shuffle(others).slice(0, limit - 1) : others;
@@ -216,7 +222,7 @@ export function parseImport(text) {
 
 // Rounds, songs and questions the host marked "does not count". Points stay stored but leave every total.
 export const slotOf = s => s.replace(/^tm_/, '');
-export const counted = (acts, games) => Object.fromEntries(Object.entries(acts || {}).map(([act, slots]) => {
+export const counted = (acts, games) => Object.fromEntries(Object.entries(acts || {}).filter(([act]) => !games || games[act]).map(([act, slots]) => {
   const skip = games?.[act]?.skip;
   return [act, skip ? Object.fromEntries(Object.entries(slots).filter(([s]) => !skip[slotOf(s)])) : slots];
 }));
