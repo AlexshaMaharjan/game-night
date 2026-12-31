@@ -102,11 +102,11 @@ function Present() {
 
 function GameForm({ id, g, onClose }) {
   const { games, setOpen, scores, teamScores, live, players, mode } = useHost();
-  const [f, set] = useState({ title: '', emoji: 'target', kind: 'manual', by: 'p', points: 10, speed: 0, wrong: 5, seconds: 20, limit: 0, start: 0, step: 5, ...(g ? { wrong: 0 } : {}), ...g });
+  const [f, set] = useState({ title: '', emoji: 'target', kind: 'manual', by: 'p', points: 10, speed: 0, wrong: 5, bonus: 5, seconds: 20, limit: 0, start: 0, step: 5, ...(g ? { wrong: 0 } : {}), ...g });
   const num = (k, label, hint) => html`<${Field} label=${label} hint=${hint}><input type="number" inputmode="numeric" value=${f[k]} onInput=${e => set({ ...f, [k]: e.target.value })} /><//>`;
   const submit = async e => {
     e.preventDefault(); if (!f.title.trim()) return toast('Give the game a name.');
-    const v = { title: f.title.trim(), emoji: f.emoji, kind: f.kind, by: f.by, points: Math.max(0, int(f.points)), speed: Math.max(0, int(f.speed)), wrong: !id && isQuiz(f) ? 0 : Math.abs(int(f.wrong)), seconds: Math.max(0, int(f.seconds)), limit: Number(f.limit), start: int(f.start), step: int(f.step), order: f.order ?? Object.keys(games).length };
+    const v = { title: f.title.trim(), emoji: f.emoji, kind: f.kind, by: f.by, points: Math.max(0, int(f.points)), speed: Math.max(0, int(f.speed)), wrong: !id && isQuiz(f) ? 0 : Math.abs(int(f.wrong)), ...(f.kind === 'buzz' ? { bonus: Math.abs(int(f.bonus)) } : {}), seconds: Math.max(0, int(f.seconds)), limit: Number(f.limit), start: int(f.start), step: int(f.step), order: f.order ?? Object.keys(games).length };
     await save(id ? Object.fromEntries(Object.entries(v).map(([k, x]) => [`activities/${id}/${k}`, x])) : { [`activities/${newId()}`]: { ...v, try: mode === 'try' ? true : null } }); onClose();
   };
   const del = async () => {
@@ -123,6 +123,7 @@ function GameForm({ id, g, onClose }) {
     <${IconPick} legend="Icon" list=${GAME_ICONS} value=${iconOf(f.emoji)} onPick=${emoji => set({ ...f, emoji })} />
     ${(!id || g.kind === 'manual' || byTap(g)) && html`<${Field} label="How it works"><select value=${f.kind} onChange=${e => set({ ...f, kind: e.target.value })}>${Object.entries(KINDS).filter(([k]) => !id || k === 'manual' || byTap({ kind: k })).map(([k, t]) => html`<option value=${k}>${t}</option>`)}</select><//>`}
     <div class="row">${f.kind === 'out' ? html`${num('start', 'Round 1 gives')}${num('step', 'Each new round adds')}` : f.kind === 'rank' ? html`${num('start', 'Last place gets')}${num('step', 'Each better place adds')}` : num('points', 'Usual points')}${isQuiz(f) && num('speed', 'Speed bonus', 'Up to this many extra')}${(f.kind === 'buzz' || (id && isQuiz(f))) && num('wrong', 'Minus if wrong', isQuiz(f) ? 'Buzzer questions' : '')}</div>
+    ${f.kind === 'buzz' && html`<div class="row">${num('bonus', 'Bonus for the artist', 'Extra points for naming the artist too. 0 turns it off.')}</div>`}
     ${isQuiz(f) && html`<${Field} label="Time limit per question"><${TimeSelect} value=${f.seconds} onChange=${seconds => set({ ...f, seconds })} /><//>`}
     ${isQuiz(f) && html`<${Field} label="Names shown for photo questions"><select value=${f.limit} onChange=${e => set({ ...f, limit: e.target.value })}><option value="0">Everyone on the name list</option><option value="4">4 names</option><option value="6">6 names</option></select><//>`}
     ${!isQuiz(f) && !byTap(f) && html`<${Seg} label="Who scores" value=${f.by || 'p'} onChange=${by => set({ ...f, by })} options=${[['p', 'Players'], ['t', 'Teams']]} />`}
@@ -538,6 +539,9 @@ function Placing({ id, g, tid, addTask }) {
 }
 
 // One song, one winner. "Correct" gives the points, locks every buzzer and ends the round in a single step.
+// After a decision other buttons move under the finger. The second half of a double tap must not hit them.
+let decidedAt = 0;
+const settling = () => Date.now() - decidedAt < 400;
 function Buzzer({ id, g, step, cur, nextTask }) {
   const ctx = useHost(), { live, players, scores } = ctx, mine = live.screen === 'game' && live.act === id && live.buzz, buzz = mine && (!mine.slot || mine.slot === cur) ? mine : null;
   const order = Object.entries(useDb(buzz ? `buzz/${buzz.id}` : null) || {}).filter(([p]) => players[p]).sort((a, b) => a[1] - b[1]);
@@ -547,29 +551,42 @@ function Buzzer({ id, g, step, cur, nextTask }) {
   const first = won ? null : order.find(([p]) => !buzz.out?.[p])?.[0];
   const teams = g.by === 't' ? gameTeams(g, players, ctx.teams) : {}, side = sideMap(teams), tid = side[first], label = p => side[p] ? `${teams[side[p]].name} · ` : '';
   const has = (team, p) => (team ? ctx.teamScores[team] : scores[p])?.[id]?.[cur] || 0;
-  const judge = ok => {
+  const bonus = g.bonus ?? 5; // for naming the artist as well
+  const judge = (ok, artist) => {
     if (won || !first || twiceIn(`${buzz.id}${ok}`)) return;
-    const by = ok ? step : -(g.wrong || 0), up = award(ctx, id, tid ? 't' : 'p', tid || first, cur, int(has(tid, first) + by) || null), win = { id: first, pts: step, ...(tid ? { team: tid } : {}) };
+    decidedAt = Date.now();
+    const pts = step + (artist ? bonus : 0), by = ok ? pts : -(g.wrong || 0), up = award(ctx, id, tid ? 't' : 'p', tid || first, cur, int(has(tid, first) + by) || null), win = { id: first, pts, ...(artist ? { bonus } : {}), ...(tid ? { team: tid } : {}) };
     const out = v => Object.fromEntries((tid ? teams[tid].members : [first]).map(p => [`live/buzz/out/${p}`, v])); // a wrong answer locks out the whole team
     if (ok && known) up[task] = win;
     dropReplay(id);
     change(ctx, up, ok ? { 'live/buzz/open': false, 'live/buzz/won': win, 'live/timer': null } : out(true),
       { buzz: buzz.id, won: ok && `${id}/${cur}`, back: ok ? { 'live/buzz/won': null } : out(null) });
   };
+  // The artist was named a moment after the song was already marked correct.
+  const addArtist = () => {
+    if (won.bonus || settling() || twiceIn(`artist${cur}`)) return;
+    decidedAt = Date.now();
+    const more = { ...won, pts: won.pts + bonus, bonus };
+    dropReplay(id);
+    change(ctx, { ...award(ctx, id, won.team ? 't' : 'p', won.team || won.id, cur, int(has(won.team, won.id) + bonus) || null), ...(known ? { [task]: more } : {}) }, buzz ? { 'live/buzz/won': more } : {},
+      { buzz: buzz?.id, won: `${id}/${cur}`, back: { 'live/buzz/won': won } });
+  };
   const takeBack = () => {
+    if (settling()) return;
     again();
-    const i = history.findLastIndex(x => x.won === `${id}/${cur}`); if (i >= 0) history.splice(i, 1);
+    for (let i = history.length - 1; i >= 0; i--) if (history[i].won === `${id}/${cur}`) history.splice(i, 1);
     save({ ...(won.team || players[won.id] ? award(ctx, id, won.team ? 't' : 'p', won.team || won.id, cur, int(has(won.team, won.id) - won.pts) || null) : {}), ...(known ? { [task]: null } : {}), ...(buzz ? { 'live/buzz/won': null } : {}) });
   };
-  return html`<div class="row between"><h2>Everyone's buzzer</h2><b class=${buzz?.open ? 'pill on' : 'pill'}>${won ? 'Round over' : buzz?.open ? 'Open' : 'Locked'}</b></div>
-    ${won ? html`<div class="first" role="status"><small>Round over</small><b>${label(won.id)}<${Ico} of=${players[won.id]?.emoji} /> ${players[won.id]?.name || 'Someone who left'} got it</b><span>+${fmt(won.pts)} points</span><button class="btn small stop" onClick=${takeBack}>Take it back</button></div>`
+  return html`<div class="row between"><h2>Everyone's buzzer <small>${g.tasks?.[cur]?.title || ''}</small></h2><b class=${buzz?.open ? 'pill on' : 'pill'}>${won ? 'Round over' : buzz?.open ? 'Open' : 'Locked'}</b></div>
+    ${won ? html`<div class="first" role="status"><small>Round over</small><b>${label(won.id)}<${Ico} of=${players[won.id]?.emoji} /> ${players[won.id]?.name || 'Someone who left'} got it</b><span>+${fmt(won.pts)} points${won.bonus ? `, with ${fmt(won.bonus)} for the artist` : ''}</span>${bonus > 0 && !won.bonus && (won.team || players[won.id]) && html`<button class="btn yes" onClick=${addArtist}>Artist too +${fmt(bonus)}</button>`}<button class="btn small stop" onClick=${takeBack}>Take it back</button></div>`
     : html`<div class="row three"><button class="btn" disabled=${buzz?.open} onClick=${() => buzz ? save({ 'live/buzz/open': true, 'live/timer': timer }) : newBuzz(true)}>Open all</button>
       <button class="btn stop" disabled=${!buzz?.open} onClick=${() => save({ 'live/buzz/open': false })}>Lock all</button>
       <button class="btn ghost" onClick=${() => newBuzz(true, true)}>Reset all</button></div>`}
     ${first && html`<div class="first"><small>${order.length > 1 ? 'Up now' : 'Buzzed first'}</small><b>${label(first)}<${Ico} of=${players[first]?.emoji} /> ${players[first]?.name}</b>
-      <div class="row"><button class="btn yes" onClick=${() => judge(true)}>Correct +${fmt(step)}</button><button class="btn stop" onClick=${() => judge(false)}>Wrong −${g.wrong || 0}</button></div></div>`}
+      <div class="row"><button class="btn yes" onClick=${() => judge(true)}>Correct +${fmt(step)}</button><button class="btn stop" onClick=${() => judge(false)}>Wrong −${g.wrong || 0}</button></div>
+      ${bonus > 0 && html`<button class="btn yes wide" onClick=${() => judge(true, true)}>Song and artist +${fmt(step + bonus)}</button>`}</div>`}
     ${!won && order.length > 0 && html`<ol class="lines">${order.map(([p, t], i) => html`<li key=${p} class=${buzz.out?.[p] ? 'dim' : ''}><span>${i + 1}. <${Ico} of=${players[p]?.emoji} /> ${players[p]?.name}${side[p] && html`<small>${teams[side[p]].name}</small>`}</span><b>${i ? `+${((t - order[0][1]) / 1000).toFixed(2)} s` : 'first'}</b></li>`)}</ol>`}
-    <button class=${won ? 'btn big' : 'btn ghost'} onClick=${() => { if (!twiceIn('next')) nextTask(); }}>Next song</button>`;
+    <button class=${won ? 'btn big' : 'btn ghost'} onClick=${() => { if (!settling() && !twiceIn('next')) nextTask(); }}>Next song</button>`;
 }
 
 function TimerBox({ id, g, live, onHere }) {

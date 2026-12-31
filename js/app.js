@@ -79,7 +79,7 @@ function Join({ uid }) {
 const GAMES = [
   { title: 'Quiz', emoji: 'brain', kind: 'quiz', seconds: 20, points: 10, speed: 5 },
   { title: 'Guess the kid', emoji: 'baby', kind: 'kid', seconds: 20, points: 10, speed: 0, limit: 0 },
-  { title: 'Guess the song', emoji: 'music', kind: 'buzz', points: 10, wrong: 5 },
+  { title: 'Guess the song', emoji: 'music', kind: 'buzz', points: 10, wrong: 5, bonus: 5 },
   { title: 'Pictionary + charades', emoji: 'palette', kind: 'manual', by: 't', points: 10 },
   { title: 'Sitting game', emoji: 'chair', kind: 'out', start: 0, step: 5 },
   { title: 'Write 1 to 100', emoji: 'dice', kind: 'rank', start: 0, step: 5 },

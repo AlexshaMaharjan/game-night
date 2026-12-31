@@ -36,7 +36,7 @@ export function TV({ me, isHost }) {
 // The three fastest who can still answer, with their real rank. Whose turn it is stands out.
 function Queue({ buzz, order, players, teams }) {
   const { list, next } = buzzOrder(order, players, buzz), left = list.filter(x => !x.out), gone = list.filter(x => x.out), name = x => html`<${Ico} of=${players[x.id].emoji} /> ${players[x.id].name}`;
-  if (buzz.won) return html`<div class="winner"><b>${buzz.won.team ? `${teams[buzz.won.team]?.name} · ` : ''}<${Ico} of=${players[buzz.won.id]?.emoji} /> ${players[buzz.won.id]?.name}</b><span>got it!</span></div>`;
+  if (buzz.won) return html`<div class="winner"><b>${buzz.won.team ? `${teams[buzz.won.team]?.name} · ` : ''}<${Ico} of=${players[buzz.won.id]?.emoji} /> ${players[buzz.won.id]?.name}</b><span>${buzz.won.bonus ? 'got the song and the artist!' : 'got it!'}</span></div>`;
   return html`${left.length > 0 && html`<ol class="ranks n1 buzzers">${left.slice(0, 3).map(x => html`<li key=${x.id} class=${x === next ? 'top1' : ''}><i>${x.n}</i><span>${name(x)}</span>${x === next ? html`<b>answers now</b>` : null}</li>`)}</ol>`}
     ${left.length > 3 && html`<p class="muted center">and ${left.length - 3} more</p>`}${!left.length && html`<p class="big">${buzz.open ? 'Buzzers are open!' : 'Buzzers are locked'}</p>`}
     ${gone.length > 0 && html`<p class="muted center">Already answered: ${gone.map(x => players[x.id].name).join(', ')}</p>`}`;
