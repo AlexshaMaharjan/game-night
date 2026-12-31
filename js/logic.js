@@ -107,7 +107,11 @@ export function nightAll({ players, games, scores, teamScores, quiz, labels, fix
   return out;
 }
 // Two separate worlds: games marked `try` are for the try-out, all others are the real game. Each keeps its own questions, answers and points.
-export const inMode = (games, mode) => Object.fromEntries(Object.entries(games || {}).filter(([, g]) => !!g.try === (mode === 'try')));
+// Songs: 1 point for the name, 1 more for the artist, 1 less for a wrong answer, unless the host sets other numbers.
+// Older numbers stored as points, bonus and wrong are ignored on purpose.
+export const songRules = g => g.kind !== 'buzz' ? g : { ...g, points: g.songPts ?? 1, bonus: g.artistPts ?? 1, wrong: g.minusPts ?? 1,
+  ...(g.tasks ? { tasks: Object.fromEntries(Object.entries(g.tasks).map(([k, t]) => [k, { ...t, points: t.songPts ?? g.songPts ?? 1 }])) } : {}) };
+export const inMode = (games, mode) => Object.fromEntries(Object.entries(games || {}).filter(([, g]) => !!g.try === (mode === 'try')).map(([k, g]) => [k, songRules(g)]));
 export const bonusKey = mode => mode === 'try' ? 'tryBonus' : 'bonus';
 export const nightTotal = n => Object.values(n || {}).reduce((a, b) => a + b, 0);
 // A team's stars are the average of its members, so a bigger team has no advantage.

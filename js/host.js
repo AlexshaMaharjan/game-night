@@ -102,11 +102,11 @@ function Present() {
 
 function GameForm({ id, g, onClose }) {
   const { games, setOpen, scores, teamScores, live, players, mode } = useHost();
-  const [f, set] = useState({ title: '', emoji: 'target', kind: 'manual', by: 'p', points: 10, speed: 0, wrong: 5, bonus: 5, seconds: 20, limit: 0, start: 0, step: 5, ...(g ? { wrong: 0 } : {}), ...g });
+  const [f, set] = useState({ title: '', emoji: 'target', kind: 'manual', by: 'p', points: 10, speed: 0, wrong: 5, bonus: 1, seconds: 20, limit: 0, start: 0, step: 5, ...(g ? { wrong: 0 } : {}), ...g });
   const num = (k, label, hint) => html`<${Field} label=${label} hint=${hint}><input type="number" inputmode="numeric" value=${f[k]} onInput=${e => set({ ...f, [k]: e.target.value })} /><//>`;
   const submit = async e => {
     e.preventDefault(); if (!f.title.trim()) return toast('Give the game a name.');
-    const v = { title: f.title.trim(), emoji: f.emoji, kind: f.kind, by: f.by, points: Math.max(0, int(f.points)), speed: Math.max(0, int(f.speed)), wrong: !id && isQuiz(f) ? 0 : Math.abs(int(f.wrong)), ...(f.kind === 'buzz' ? { bonus: Math.abs(int(f.bonus)) } : {}), seconds: Math.max(0, int(f.seconds)), limit: Number(f.limit), start: int(f.start), step: int(f.step), order: f.order ?? Object.keys(games).length };
+    const v = { title: f.title.trim(), emoji: f.emoji, kind: f.kind, by: f.by, points: Math.max(0, int(f.points)), speed: Math.max(0, int(f.speed)), wrong: !id && isQuiz(f) ? 0 : Math.abs(int(f.wrong)), ...(f.kind === 'buzz' ? { songPts: Math.max(0, int(f.points)), artistPts: Math.abs(int(f.bonus)), minusPts: Math.abs(int(f.wrong)) } : {}), seconds: Math.max(0, int(f.seconds)), limit: Number(f.limit), start: int(f.start), step: int(f.step), order: f.order ?? Object.keys(games).length };
     await save(id ? Object.fromEntries(Object.entries(v).map(([k, x]) => [`activities/${id}/${k}`, x])) : { [`activities/${newId()}`]: { ...v, try: mode === 'try' ? true : null } }); onClose();
   };
   const del = async () => {
@@ -427,7 +427,7 @@ function ScoreSheet({ id, g, half }) {
     if (!n || !known) return addTask(past, true);
     setSlot(null); return save({ ...past, [`${k0}/cur`]: n.id, ...lockFor(n.id, true) });
   };
-  const redo = () => { const k = newId(); setSlot(null); dropReplay(id); return change(ctx, { [`${k0}/skip/${cur}`]: true, [`${k0}/tasks/${k}`]: ko ? { ...koNew(task, order), title: `${task.title} again` } : { title: `${task.title} again`.slice(0, 40), points: task.points ?? g.points ?? 10, order }, [`${k0}/cur`]: k, [`${k0}/finished`]: null }, lockFor(k)).then(() => toast(`${task.title} no longer counts. Play the new one now.`)); };
+  const redo = () => { const k = newId(); setSlot(null); dropReplay(id); return change(ctx, { [`${k0}/skip/${cur}`]: true, [`${k0}/tasks/${k}`]: ko ? { ...koNew(task, order), title: `${task.title} again` } : { title: `${task.title} again`.slice(0, 40), points: task.points ?? g.points ?? 10, ...(g.kind === 'buzz' ? { songPts: task.points } : {}), order }, [`${k0}/cur`]: k, [`${k0}/finished`]: null }, lockFor(k)).then(() => toast(`${task.title} no longer counts. Play the new one now.`)); };
   const drop = async () => {
     if (!await ask(`Delete ${task.title}?`, 'Its points are deleted too. You can undo this.', 'Delete')) return;
     const up = { [`${k0}/tasks/${cur}`]: null, [`${k0}/skip/${cur}`]: null };
@@ -453,7 +453,7 @@ function ScoreSheet({ id, g, half }) {
         <div class="stepper"><button class="btn ghost" aria-label=${`Take ${step} from ${x.name}`} onClick=${() => set(who, value(who) - step)}>−</button>
         <${NumberBox} value=${value(who)} label=${`Points for ${x.name}`} onSet=${v => set(who, v)} />
         <button class="btn" aria-label=${`Give ${step} to ${x.name}`} onClick=${() => set(who, value(who) + step)}>+</button></div></li>`)}</ul></section>
-    ${form && html`<${Modal} title="Round" onClose=${() => setForm(null)}><form class="stack" onSubmit=${async e => { e.preventDefault(); await save({ [`${k0}/tasks/${cur}/title`]: form.title.trim() || noun, ...(ko ? {} : { [`${k0}/tasks/${cur}/points`]: Math.max(0, int(form.points)) }) }); setForm(null); }}>
+    ${form && html`<${Modal} title="Round" onClose=${() => setForm(null)}><form class="stack" onSubmit=${async e => { e.preventDefault(); await save({ [`${k0}/tasks/${cur}/title`]: form.title.trim() || noun, ...(ko ? {} : { [`${k0}/tasks/${cur}/points`]: Math.max(0, int(form.points)), ...(g.kind === 'buzz' ? { [`${k0}/tasks/${cur}/songPts`]: Math.max(0, int(form.points)) } : {}) }) }); setForm(null); }}>
       <${Field} label="Name" hint="Players see this next to their points."><input value=${form.title} maxlength="40" onInput=${e => setForm({ ...form, title: e.target.value })} /><//>
       ${!ko && html`<${Field} label="Points"><input type="number" inputmode="numeric" value=${form.points} onInput=${e => setForm({ ...form, points: e.target.value })} /><//>`}<div class="row between"><button type="button" class="btn ghost danger" onClick=${drop}>Delete ${noun.toLowerCase()}</button><button class="btn">Save</button></div></form><//>`}</div>`;
 }
@@ -551,7 +551,7 @@ function Buzzer({ id, g, step, cur, nextTask }) {
   const first = won ? null : order.find(([p]) => !buzz.out?.[p])?.[0];
   const teams = g.by === 't' ? gameTeams(g, players, ctx.teams) : {}, side = sideMap(teams), tid = side[first], label = p => side[p] ? `${teams[side[p]].name} · ` : '';
   const has = (team, p) => (team ? ctx.teamScores[team] : scores[p])?.[id]?.[cur] || 0;
-  const bonus = g.bonus ?? 5; // for naming the artist as well
+  const bonus = g.bonus ?? 0; // for naming the artist as well
   const judge = (ok, artist) => {
     if (won || !first || twiceIn(`${buzz.id}${ok}`)) return;
     decidedAt = Date.now();
