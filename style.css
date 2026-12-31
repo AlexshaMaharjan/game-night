@@ -126,3 +126,6 @@ details summary{display:flex;justify-content:space-between;align-items:center;ga
 /* Try-out mode and the score editor */
 .trynote{text-align:center;padding:7px 16px;background:var(--line);color:var(--cream);font-size:.92rem;font-weight:600}.pill.try{background:var(--gold);color:var(--ink);margin-left:6px}
 .big>.stars{font-size:1.3rem}.gamescore{display:grid;gap:6px}.gamescore h3{flex:1;min-width:0}.gamescore .btn.danger{margin-top:8px}.entries li{padding:5px 0}.host>.trynote{grid-column:1/-1}
+
+/* Questions answered aloud */
+.padbox{display:grid;gap:14px;justify-items:center;text-align:center;padding-top:8px}.padbox .buzzer{width:min(62vw,250px)}.buzzers{margin:auto;grid-auto-flow:row}.tv .buzzers.n1{font-size:1.45em}.buzzers .top1 b{font-size:.75em}

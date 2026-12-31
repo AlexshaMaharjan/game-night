@@ -204,14 +204,15 @@ export function nameOptions(roster, correct, limit) {
 }
 
 // One question per line: "Question | answer; other spelling" or "Question | A | B* | C | D". Tabs work too.
-export function parseImport(text) {
+// `single` is what a line with only one answer becomes: typed on the phone, or said aloud after buzzing.
+export function parseImport(text, single = 'text') {
   const good = [], bad = [];
   text.split(/\r?\n/).forEach((line, i) => {
     if (!line.trim() || line.startsWith('#')) return;
     const [prompt, ...rest] = line.split(line.includes('\t') ? '\t' : '|').map(s => s.trim());
     const cells = rest.filter(Boolean);
     if (!prompt || !cells.length) return bad.push(`Line ${i + 1}: no answer found`);
-    if (cells.length === 1) return good.push({ type: 'text', prompt, answer: cells[0].replace(/^\*|\*$/g, '').trim() });
+    if (cells.length === 1) return good.push({ type: single, prompt, answer: cells[0].replace(/^\*|\*$/g, '').trim() });
     const starred = cells.map((c, k) => /^\*|\*$/.test(c) ? k : -1).filter(k => k >= 0);
     if (starred.length !== 1) return bad.push(`Line ${i + 1}: mark exactly one option with *`);
     if (cells.length > 6) return bad.push(`Line ${i + 1}: at most 6 options`);
@@ -242,6 +243,12 @@ export function progress(id, g, { quiz, labels, scores, teamScores } = {}) {
   }
   const played = ids.filter(isPlayed).length, total = ids.length;
   return { played, total, finished: g.finished ?? (autoScored(g) && total > 0 && played >= total) };
+}
+
+// Who buzzed, fastest first. `next` is whose turn it is: the fastest one who has not answered wrong yet.
+export function buzzOrder(order, players, buzz) {
+  const list = Object.entries(order || {}).filter(([p]) => players[p]).sort((a, b) => a[1] - b[1]).map(([id, at], i) => ({ id, at, n: i + 1, out: !!buzz?.out?.[id] }));
+  return { list, next: buzz?.won ? undefined : list.find(x => !x.out) };
 }
 
 // The viewer goes back to the running game by itself as soon as the host starts something new.

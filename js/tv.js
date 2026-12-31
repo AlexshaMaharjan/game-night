@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from '../vendor/preact-htm.js';
 import { html, Garland, Countdown, Timer, Prompt, Photo, Podium, QR, joinUrl, LETTERS, Ico, Stars, plural } from './ui.js';
 import { useDb } from './store.js';
 import { sorted, useGames } from './live.js';
-import { totals, ranking, countedAll, progress, viewerMode, koLeft, koRounds, fmt, byTap, ordinal, rkLeft, byName, gameTeams, matchWho, nightAll, nightTotal, teamStars } from './logic.js';
+import { buzzOrder, totals, ranking, countedAll, progress, viewerMode, koLeft, koRounds, fmt, byTap, ordinal, rkLeft, byName, gameTeams, matchWho, nightAll, nightTotal, teamStars } from './logic.js';
 
 // The viewer: the big screen for everyone in the room. Points appear here only when the host shows the leaderboard or the
 // winners. The leaderboard is read with the host's own login, so a guest who opens this page cannot see it.
@@ -11,7 +11,7 @@ export function TV({ me, isHost }) {
   const stats = { labels: useDb('labels'), quiz: useDb(isHost ? 'quiz' : null), scores: useDb(isHost ? 'scores' : null), teamScores: useDb(isHost ? 'teamScores' : null) };
   const order = useDb(live.buzz ? `buzz/${live.buzz.id}` : null) || {};
   const list = Object.entries(players).filter(([, p]) => !p.hidden), game = games[live.act], mode = viewerMode(viewer, live);
-  const buzzed = Object.entries(order).sort((a, b) => a[1] - b[1]).filter(([id]) => players[id]);
+  const queue = live.buzz && html`<${Queue} ...${{ buzz: live.buzz, order, players, teams: game?.teams || teams }} />`;
   const match = byTap(game) ? game.tasks?.[game.cur] || {} : null, who = match && matchWho(game, match, players, teams).who;
   const all = sorted(games).map(g => ({ ...g, ...progress(g.id, g, stats), now: live.act === g.id }));
   return html`<div class="tv"><${Garland} />${useDb('settings')?.mode === 'try' && html`<p class="trynote">Try-out. These points do not count.</p>`}<div class="tvmain">
@@ -20,16 +20,26 @@ export function TV({ me, isHost }) {
       : live.screen === 'quiz' ? html`<div class="tvq"><div class="row between muted"><span><${Ico} of=${game?.emoji} /> ${game?.title}</span><span>Question ${live.n} of ${live.total}</span></div>
         <${Countdown} live=${live} /><${Prompt} text=${live.prompt} /><div class="tvbody">${live.img && html`<${Photo} id=${live.img} big />`}
         ${live.type === 'choice' && html`<div class="tiles">${live.options.map((o, i) => html`<div class=${`tile c${i} ${live.status === 'reveal' ? (o === live.correct ? 'yes' : 'dim') : ''}`}><i>${LETTERS[i]}</i><span>${o}</span>${live.status === 'reveal' && html`<b>${live.dist?.[i] || 0}</b>`}</div>`)}</div>`}</div>
-        ${live.status === 'reveal' ? html`<div class="answer"><small>Correct answer</small><b>${live.correct}</b><small>${plural(live.right, live.sides ? 'team' : 'player')} got it</small></div>`
+        ${live.type === 'buzz' && live.status !== 'reveal' ? queue : live.type === 'buzz' ? html`<div class="answer"><small>Correct answer</small><b>${live.correct}</b><small>${live.buzz?.won ? `${players[live.buzz.won.id]?.name || 'Someone who left'} got it` : 'Nobody got it'}</small></div>`
+          : live.status === 'reveal' ? html`<div class="answer"><small>Correct answer</small><b>${live.correct}</b><small>${plural(live.right, live.sides ? 'team' : 'player')} got it</small></div>`
           : html`<p class="big">${plural(live.count || 0, 'answer')} in${live.waiting ? `, waiting for ${live.waiting}` : ''}</p>`}</div>`
       : live.screen === 'game' ? html`<div class="stage"><h1><${Ico} of=${game?.emoji} /> ${game?.title}</h1>${!byTap(game) && game?.tasks?.[game.cur] && html`<p class="big">${game.tasks[game.cur].title}</p>`}<${Timer} timer=${live.timer} />
         ${game?.kind === 'out' && html`<${Knockout} t=${match} players=${who} />`}${game?.kind === 'rank' && html`<${Places} t=${match} players=${who} />`}
-        ${live.buzz?.won ? html`<div class="winner"><b>${live.buzz.won.team ? `${(game?.teams || teams)[live.buzz.won.team]?.name} · ` : ''}<${Ico} of=${players[live.buzz.won.id]?.emoji} /> ${players[live.buzz.won.id]?.name}</b><span>got it!</span></div>` : live.buzz && html`<ol class="queue">${buzzed.slice(0, 5).map(([id]) => html`<li class=${live.buzz.out?.[id] ? 'dim' : ''}><${Ico} of=${players[id].emoji} /> ${players[id].name}</li>`)}</ol>${!buzzed.length && html`<p class="big">${live.buzz.open ? 'Buzzers are open!' : 'Buzzers are locked'}</p>`}`}</div>`
+        ${queue}</div>`
       : live.screen === 'teams' && game ? html`<${Teams} ...${{ game, players, teams }} />`
       : live.screen === 'podium' ? html`<${Podium} live=${live} />`
       : html`<div class="stage"><h1>Join Game Night</h1>${me?.code && html`<${QR} text=${joinUrl(me.code)} /><p class="big">Party code <b class="code">${me.code}</b></p><p>${location.host}${location.pathname}</p>`}
         <ul class="crowd">${list.map(([id, p]) => html`<li key=${id}><${Ico} of=${p.emoji} /> ${p.name}</li>`)}</ul></div>`}</div>
     ${mode !== 'progress' && all.length > 0 && html`<ol class="track" aria-label="Games">${all.map(g => html`<li key=${g.id} class=${g.now ? 'cur' : g.finished ? 'done' : ''}><${Ico} of=${g.finished && !g.now ? 'check' : g.emoji} /> ${g.title}</li>`)}</ol>`}</div>`;
+}
+
+// The three fastest who can still answer, with their real rank. Whose turn it is stands out.
+function Queue({ buzz, order, players, teams }) {
+  const { list, next } = buzzOrder(order, players, buzz), left = list.filter(x => !x.out), gone = list.filter(x => x.out), name = x => html`<${Ico} of=${players[x.id].emoji} /> ${players[x.id].name}`;
+  if (buzz.won) return html`<div class="winner"><b>${buzz.won.team ? `${teams[buzz.won.team]?.name} · ` : ''}<${Ico} of=${players[buzz.won.id]?.emoji} /> ${players[buzz.won.id]?.name}</b><span>got it!</span></div>`;
+  return html`${left.length > 0 && html`<ol class="ranks n1 buzzers">${left.slice(0, 3).map(x => html`<li key=${x.id} class=${x === next ? 'top1' : ''}><i>${x.n}</i><span>${name(x)}</span>${x === next ? html`<b>answers now</b>` : null}</li>`)}</ol>`}
+    ${left.length > 3 && html`<p class="muted center">and ${left.length - 3} more</p>`}${!left.length && html`<p class="big">${buzz.open ? 'Buzzers are open!' : 'Buzzers are locked'}</p>`}
+    ${gone.length > 0 && html`<p class="muted center">Already answered: ${gone.map(x => players[x.id].name).join(', ')}</p>`}`;
 }
 
 function Knockout({ t, players }) {

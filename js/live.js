@@ -1,5 +1,5 @@
 import { useEffect, useRef } from '../vendor/preact-htm.js';
-import { useDb, read, patch, now } from './store.js';
+import { useDb, read, patch, now, newId } from './store.js';
 import { inMode, countedAll, nightAll, isRight, answerPoints, correctText, nameOptions, waitingFor, secondsFor, currentSet, teamVote } from './logic.js';
 import { run } from './ui.js';
 
@@ -22,13 +22,18 @@ export async function startQuestion(act, game, qid, quiz, roster, { scores, team
   const startsAt = now() + 3000;
   up.live = { screen: 'quiz', act, qid, n: list.findIndex(x => x.id === qid) + 1, total: list.length, type: q.type, prompt: q.prompt || '', img: q.img || null,
     options, points: q.points ?? game.points, status: 'open', startsAt, seconds, noLimit: seconds ? null : true, endsAt: startsAt + (seconds || 86400) * 1000, count: 0,
-    sides: sides || null, set: sides ? currentSet(game) : null };
+    sides: sides || null, set: sides ? currentSet(game) : null, buzz: q.type === 'buzz' ? { id: newId(), open: true } : null };
   await patch(up);
 }
+
+// The end of a question that was answered aloud. `win` is { id, pts, team } or null when nobody knew it. The host gives the points.
+export const buzzResult = (live, q, win) => ({ [`labels/${live.act}/${live.qid}`]: { n: live.n, prompt: q.prompt || '', correct: correctText(q), buzz: true, ...(live.sides ? { side: 't', set: live.set || 0 } : {}) },
+  'live/correct': correctText(q), 'live/right': win ? 1 : 0, 'live/buzz/open': false, 'live/buzz/won': win, 'live/status': 'reveal' });
 
 // Closes the question first, then reads the answers, so a last-moment answer is never missed.
 export async function reveal(live) {
   const { act, qid, sides } = live;
+  if (live.type === 'buzz') { const q = await read(`quiz/${act}/${qid}`); return patch(q ? buzzResult(live, q, null) : { live: { screen: 'lobby' } }); }
   await patch({ 'live/status': 'locked' });
   const [answers, q, game] = await Promise.all([read(`answers/${act}/${qid}`), read(`quiz/${act}/${qid}`), read(`activities/${act}`)]);
   if (!q || !game) return patch({ live: { screen: 'lobby' } }); // deleted while it was open
@@ -56,12 +61,14 @@ export async function reveal(live) {
 // Runs on every screen where the host is logged in. Ends a question when time is up or as soon as everyone has answered.
 export function LiveDriver() {
   const live = useDb('live') || {}, open = live.screen === 'quiz' && live.status === 'open';
-  const answers = useDb(open ? `answers/${live.act}/${live.qid}` : null), players = useDb('players'), online = useDb('online');
+  const aloud = live.type === 'buzz', answers = useDb(open ? (aloud ? `buzz/${live.buzz?.id}` : `answers/${live.act}/${live.qid}`) : null), players = useDb('players'), online = useDb('online');
   const count = Object.keys(answers || {}).length, waiting = waitingFor(players, online, answers).length;
-  const ready = open && answers !== undefined && !!players && online !== undefined, allIn = ready && count > 0 && !waiting;
-  const latest = useRef(live); latest.current = live;
-  const finish = () => { if (latest.current.status === 'open') run(reveal(latest.current)); };
+  const ready = open && answers !== undefined && !!players && online !== undefined, allIn = ready && !aloud && count > 0 && !waiting;
+  const latest = useRef(live), buzzed = useRef(0); latest.current = live; buzzed.current = aloud ? count : 0;
+  const finish = () => { if (latest.current.status === 'open' && !buzzed.current) run(reveal(latest.current)); };
   useEffect(() => { if (ready && (count !== live.count || waiting !== live.waiting)) patch({ 'live/count': count, 'live/waiting': waiting }).catch(() => {}); }, [ready, count, waiting, live.count, live.waiting]);
+  // The first buzz stops the clock. Whoever buzzed can answer in peace, and the host decides what comes next.
+  useEffect(() => { if (ready && aloud && count > 0 && !live.stopped) patch({ 'live/stopped': true, 'live/noLimit': true, 'live/endsAt': now() + 86400000 }).catch(() => {}); }, [ready, aloud, count > 0, live.stopped]);
   useEffect(() => {
     if (!allIn) return;
     const t = setTimeout(finish, 300);

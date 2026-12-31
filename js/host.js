@@ -1,10 +1,10 @@
 import { createContext, useContext, useState, useEffect, useRef } from '../vendor/preact-htm.js';
 import { html, Garland, Modal, Field, Seg, Photo, Prompt, Countdown, Timer, QR, joinUrl, LETTERS, AVATARS, GAME_ICONS, Ico, IconPick, Stars, NewPassword, PASSWORD_RULE, ask, toast, run, plural, signed } from './ui.js';
 import { useDb, patch, newId, now, logout, changePassword, read } from './store.js';
-import { sorted, startQuestion, reveal, useGames } from './live.js';
+import { sorted, startQuestion, reveal, buzzResult, useGames } from './live.js';
 import { totals, ranking, isRight, correctText, problem, parseImport, shuffle, norm, gameTotal, peopleNames, waitingFor, secondsFor, timeText, int, fmt, autoScored, countedAll, progress, slotOf, liveKey, viewerMode, sameNames,
   koPoints, koNew, koRounds, koLeft, koOut, koWin, koRest, koBack, koSettle, koSetPoints, koScores, koDiff, byTap, ordinal, rkLeft, rkPoints, rkScores, rkUpdate,
-  byName, currentSet, slotSet, gameTeams, sideMap, matchWho, teamCount, teamSizes, sizesText, deal, teamVote, nightAll, nightTotal, teamStars, namesFor, bonusKey, worthOf, turnsOf, strongPassword } from './logic.js';
+  byName, currentSet, slotSet, gameTeams, sideMap, matchWho, teamCount, teamSizes, sizesText, deal, teamVote, nightAll, nightTotal, teamStars, namesFor, bonusKey, buzzOrder, worthOf, turnsOf, strongPassword } from './logic.js';
 import { Preview } from './tv.js';
 import { iconOf } from './icons.js';
 
@@ -35,7 +35,7 @@ export function Host({ uid, me }) {
     <nav class="tabs">${[['games', 'controller', 'Games'], ['present', 'tv', 'Present'], ['scores', 'star', 'Scores'], ['people', 'users', 'People'], ['setup', 'gear', 'Setup']].map(([k, e, t]) =>
       html`<button aria-current=${tab === k} onClick=${() => go(k)}><${Ico} of=${e} /><span>${t}</span></button>`)}</nav></div><//>`;
 }
-const onScreen = ({ live, games }) => live.screen === 'podium' ? 'Phones show the winners' : live.status === 'open' ? `Question open · ${live.count || 0} in, ${live.waiting || 0} to go` : games[live.act] ? `Phones show ${games[live.act].title}` : 'Phones show the lobby';
+const onScreen = ({ live, games }) => live.screen === 'podium' ? 'Phones show the winners' : live.status === 'open' && live.type === 'buzz' ? `Buzzers open · ${live.count || 0} buzzed` : live.status === 'open' ? `Question open · ${live.count || 0} in, ${live.waiting || 0} to go` : games[live.act] ? `Phones show ${games[live.act].title}` : 'Phones show the lobby';
 
 const statusOf = (g, live) => { const on = live.act === g.id && live.screen !== 'podium'; return on ? ['On screens', 'on'] : g.finished ? ['Finished', 'done'] : g.played ? ['Started', ''] : ['Not started', '']; };
 const withProgress = ctx => sorted(ctx.games).map(g => ({ ...g, ...progress(g.id, g, ctx) }));
@@ -56,7 +56,7 @@ async function replay(ctx, id) {
   history.push({ old, replay: id }); await save(up); toast(`${g.title} is ready to play again`); return true;
 }
 const finish = (id, g) => save({ [`activities/${id}/finished`]: !g.finished });
-const undo = async () => { const last = history.pop(); if (last) { const same = last.buzz && await run(read('live/buzz/id')) === last.buzz; await save({ ...last.old, ...(same ? last.back : {}) }); toast('Last change undone'); } };
+const undo = async () => { const last = history.pop(); if (last) { again(); const same = last.buzz && await run(read('live/buzz/id')) === last.buzz; await save({ ...last.old, ...(same ? last.back : {}) }); toast('Last change undone'); } };
 const Undo = () => html`<button class="btn small ghost" disabled=${!history.length} onClick=${undo}>Undo</button>`;
 
 function Games() {
@@ -102,11 +102,11 @@ function Present() {
 
 function GameForm({ id, g, onClose }) {
   const { games, setOpen, scores, teamScores, live, players, mode } = useHost();
-  const [f, set] = useState({ title: '', emoji: 'target', kind: 'manual', by: 'p', points: 10, speed: 0, wrong: 5, seconds: 20, limit: 0, start: 0, step: 5, ...g });
+  const [f, set] = useState({ title: '', emoji: 'target', kind: 'manual', by: 'p', points: 10, speed: 0, wrong: 5, seconds: 20, limit: 0, start: 0, step: 5, ...(g ? { wrong: 0 } : {}), ...g });
   const num = (k, label, hint) => html`<${Field} label=${label} hint=${hint}><input type="number" inputmode="numeric" value=${f[k]} onInput=${e => set({ ...f, [k]: e.target.value })} /><//>`;
   const submit = async e => {
     e.preventDefault(); if (!f.title.trim()) return toast('Give the game a name.');
-    const v = { title: f.title.trim(), emoji: f.emoji, kind: f.kind, by: f.by, points: Math.max(0, int(f.points)), speed: Math.max(0, int(f.speed)), wrong: Math.abs(int(f.wrong)), seconds: Math.max(0, int(f.seconds)), limit: Number(f.limit), start: int(f.start), step: int(f.step), order: f.order ?? Object.keys(games).length };
+    const v = { title: f.title.trim(), emoji: f.emoji, kind: f.kind, by: f.by, points: Math.max(0, int(f.points)), speed: Math.max(0, int(f.speed)), wrong: !id && isQuiz(f) ? 0 : Math.abs(int(f.wrong)), seconds: Math.max(0, int(f.seconds)), limit: Number(f.limit), start: int(f.start), step: int(f.step), order: f.order ?? Object.keys(games).length };
     await save(id ? Object.fromEntries(Object.entries(v).map(([k, x]) => [`activities/${id}/${k}`, x])) : { [`activities/${newId()}`]: { ...v, try: mode === 'try' ? true : null } }); onClose();
   };
   const del = async () => {
@@ -122,7 +122,7 @@ function GameForm({ id, g, onClose }) {
     <${Field} label="Name"><input value=${f.title} maxlength="40" onInput=${e => set({ ...f, title: e.target.value })} /><//>
     <${IconPick} legend="Icon" list=${GAME_ICONS} value=${iconOf(f.emoji)} onPick=${emoji => set({ ...f, emoji })} />
     ${(!id || g.kind === 'manual' || byTap(g)) && html`<${Field} label="How it works"><select value=${f.kind} onChange=${e => set({ ...f, kind: e.target.value })}>${Object.entries(KINDS).filter(([k]) => !id || k === 'manual' || byTap({ kind: k })).map(([k, t]) => html`<option value=${k}>${t}</option>`)}</select><//>`}
-    <div class="row">${f.kind === 'out' ? html`${num('start', 'Round 1 gives')}${num('step', 'Each new round adds')}` : f.kind === 'rank' ? html`${num('start', 'Last place gets')}${num('step', 'Each better place adds')}` : num('points', 'Usual points')}${isQuiz(f) && num('speed', 'Speed bonus', 'Up to this many extra')}${f.kind === 'buzz' && num('wrong', 'Minus if wrong')}</div>
+    <div class="row">${f.kind === 'out' ? html`${num('start', 'Round 1 gives')}${num('step', 'Each new round adds')}` : f.kind === 'rank' ? html`${num('start', 'Last place gets')}${num('step', 'Each better place adds')}` : num('points', 'Usual points')}${isQuiz(f) && num('speed', 'Speed bonus', 'Up to this many extra')}${(f.kind === 'buzz' || (id && isQuiz(f))) && num('wrong', 'Minus if wrong', isQuiz(f) ? 'Buzzer questions' : '')}</div>
     ${isQuiz(f) && html`<${Field} label="Time limit per question"><${TimeSelect} value=${f.seconds} onChange=${seconds => set({ ...f, seconds })} /><//>`}
     ${isQuiz(f) && html`<${Field} label="Names shown for photo questions"><select value=${f.limit} onChange=${e => set({ ...f, limit: e.target.value })}><option value="0">Everyone on the name list</option><option value="4">4 names</option><option value="6">6 names</option></select><//>`}
     ${!isQuiz(f) && !byTap(f) && html`<${Seg} label="Who scores" value=${f.by || 'p'} onChange=${by => set({ ...f, by })} options=${[['p', 'Players'], ['t', 'Teams']]} />`}
@@ -160,7 +160,8 @@ function RunQuiz({ id, g, quiz }) {
   const liveHere = live.screen === 'quiz' && live.act === id ? live.qid : null;
   const [pick, setPick] = useState(null), [busy, setBusy] = useState(false);
   const cur = quiz[pick] ? pick : quiz[liveHere] ? liveHere : (list.find(q => !labels[id]?.[q.id]) || list[0])?.id;
-  const q = quiz[cur], answers = useDb(cur ? `answers/${id}/${cur}` : null) || {};
+  const q = quiz[cur], aloud = q?.type === 'buzz', sent = useDb(cur && !aloud ? `answers/${id}/${cur}` : null) || {}, buzz = aloud && liveHere === cur ? live.buzz : null, line = buzzOrder(useDb(buzz ? `buzz/${buzz.id}` : null), players, buzz).list;
+  const answers = aloud ? Object.fromEntries(line.map(x => [x.id, { v: `Buzzed ${ordinal(x.n)}`, at: x.at }])) : sent;
   if (!q) return html`<p class="muted">Add questions first, under Questions.</p>`;
   const i = list.findIndex(x => x.id === cur), here = liveHere === cur, status = here ? live.status : '', next = [...list.slice(i + 1), ...list.slice(0, i)].find(x => !labels[id]?.[x.id]), off = !!g.skip?.[cur], bad = problem(q), done = labels[id]?.[cur];
   const start = async qid => {
@@ -171,12 +172,12 @@ function RunQuiz({ id, g, quiz }) {
     setBusy(true); dropReplay(id); await run(startQuestion(id, g, qid, quiz, namesFor(g, players, secret.roster, quiz[qid].answer), ctx, sides)); setPick(null); setBusy(false);
   };
   const end = async () => { setBusy(true); await run(reveal(live)); setBusy(false); };
-  const points = q.points ?? g.points, waiting = status === 'open' ? waitingFor(players, online, answers) : [];
+  const points = q.points ?? g.points, waiting = status === 'open' && !aloud ? waitingFor(players, online, answers) : [];
   // In teams the points belong to the team. The single answers stay visible as votes.
   const inTeams = here && status !== 'reveal' ? !!live.sides : done?.side === 't', sideTeams = inTeams ? gameTeams(g, players, ctx.teams, here ? live.set : done?.set) : {}, sideOf = here && live.sides ? live.sides : sideMap(sideTeams);
   // After the result everyone is listed, so the host can also give points to someone who did not answer.
   const rows = Object.entries(players).filter(([p, x]) => answers[p] || (done && !x.hidden && !(inTeams && sideOf[p]))).sort((a, b) => (answers[a[0]]?.at ?? Infinity) - (answers[b[0]]?.at ?? Infinity) || a[1].name.localeCompare(b[1].name));
-  const teamRows = sorted(sideTeams).map(t => ({ ...t, vote: teamVote(q, answers, t.members), pts: teamScores[t.id]?.[id]?.[cur] || 0 }));
+  const teamRows = sorted(sideTeams).map(t => ({ ...t, vote: aloud ? null : teamVote(q, answers, t.members), pts: teamScores[t.id]?.[id]?.[cur] || 0 }));
   return html`<div class="stack"><div class="split"><div class="stack">
       <div class="card stack"><div class="row between muted"><span>Question ${i + 1} of ${list.length}</span><span>${fmt(points)} pts · ${timeText(secondsFor(q, g))}</span></div>
         ${here && html`<${Countdown} live=${live} />`}<${Prompt} text=${q.prompt} />${q.img && html`<${Photo} id=${q.img} />`}
@@ -184,23 +185,45 @@ function RunQuiz({ id, g, quiz }) {
         ${bad && html`<p class="error">${bad}. Fix it under Questions.</p>`}</div>
       <div class="card row"><span class="grow"><b>Time limit</b><small class="block">${q.seconds !== undefined ? 'Only for this question' : `All of ${g.title}`}</small></span>
         <div class="timepick"><${TimeSelect} key=${cur} value=${secondsFor(q, g)} onChange=${s => save(q.seconds !== undefined ? { [`quiz/${id}/${cur}/seconds`]: s } : { [`activities/${id}/seconds`]: s })} /></div></div></div>
-    <div class="stack">${(here || done) && html`<section class="card"><h2>Answers <small>${Object.keys(answers).length} in${waiting.length ? `, waiting for ${waiting.length}` : ''}</small></h2>
+    <div class="stack">${aloud && status === 'open' ? html`<${BuzzJudge} key=${buzz?.id} ...${{ id, g, q, cur, points }} />` : (here || done) && html`<section class="card"><h2>${aloud ? 'Points' : 'Answers'} <small>${Object.keys(answers).length} ${aloud ? 'buzzed' : 'in'}${waiting.length ? `, waiting for ${waiting.length}` : ''}</small></h2>
         ${waiting.length > 0 && html`<p class="muted waiting">Still thinking: ${waiting.map(p => players[p].name).join(', ')}</p>`}
         ${done && html`<p class="muted">Tap the mark in front of a name to overrule. Type any number to change the points.</p>`}
         ${done && html`<button class="btn small ghost" onClick=${() => change(ctx, { [`activities/${id}/skip/${cur}`]: off ? null : true })}>${off ? 'Count this question again' : "Don't count this question"}</button>${off && html`<p class="error">This question does not count in anyone's total.</p>`}`}
         ${inTeams && html`<ul class="lines teamrows">${teamRows.map(t => { const ok = done ? t.pts > 0 : !!t.vote?.ok; return html`<li key=${t.id}>${done ? html`<button class=${ok ? 'ok flip' : 'no flip'} aria-label=${`${t.name}: ${ok ? 'correct, mark wrong' : 'wrong, mark correct'}`} onClick=${() => setPoints(ctx, id, 't', t.id, cur, ok ? 0 : points)}><${Ico} of=${ok ? 'check' : 'x'} /></button>` : html`<i class="dot" style=${`background:${t.color}`}></i>`}
-          <span><b>${t.name}</b><small>${t.vote ? `${t.vote.v} (${t.vote.n} of ${plural(t.vote.of, 'vote')})` : 'No answer'}</small></span>${done && html`<${NumberBox} value=${t.pts} label=${`Points for ${t.name}`} onSet=${v => setPoints(ctx, id, 't', t.id, cur, v)} />`}</li>`; })}</ul><h3>Votes</h3>`}
+          <span><b>${t.name}</b><small>${t.vote ? `${t.vote.v} (${t.vote.n} of ${plural(t.vote.of, 'vote')})` : aloud ? '' : 'No answer'}</small></span>${done && html`<${NumberBox} value=${t.pts} label=${`Points for ${t.name}`} onSet=${v => setPoints(ctx, id, 't', t.id, cur, v)} />`}</li>`; })}</ul><h3>${aloud ? 'Players' : 'Votes'}</h3>`}
         <ul class="lines">${rows.map(([p, x]) => { const vote = !!sideOf[p] && inTeams, done = labels[id]?.[cur] && !vote, a = answers[p], pts = scores[p]?.[id]?.[cur] || 0, ok = done ? pts > 0 : !!a && isRight(q, a.v);
           return html`<li key=${p}>${done ? html`<button class=${ok ? 'ok flip' : 'no flip'} aria-label=${`${x.name}: ${ok ? 'correct, mark wrong' : 'wrong, mark correct'}`} onClick=${() => setPoints(ctx, id, 'p', p, cur, ok ? 0 : points)}><${Ico} of=${ok ? 'check' : 'x'} /></button>` : html`<span class=${ok ? 'ok' : 'no'} aria-label=${ok ? 'Correct' : 'Wrong'}><${Ico} of=${ok ? 'check' : 'x'} /></span>`}
-            <span><${Ico} of=${x.emoji} /> ${x.name}<small>${vote && sideTeams[sideOf[p]] ? `${sideTeams[sideOf[p]].name} · ` : ''}${a ? a.v : 'No answer'}</small></span>${done && html`<${NumberBox} value=${pts} label=${`Points for ${x.name}`} onSet=${v => setPoints(ctx, id, 'p', p, cur, v)} />`}</li>`; })}</ul>
+            <span><${Ico} of=${x.emoji} /> ${x.name}<small>${vote && sideTeams[sideOf[p]] ? `${sideTeams[sideOf[p]].name} · ` : ''}${a ? a.v : aloud ? '' : 'No answer'}</small></span>${done && html`<${NumberBox} value=${pts} label=${`Points for ${x.name}`} onSet=${v => setPoints(ctx, id, 'p', p, cur, v)} />`}</li>`; })}</ul>
         ${!rows.length && html`<p class="muted">No answers yet.</p>`}</section>`}
       <section class="card stack"><h2>All questions</h2><ol class="jump">${list.map((x, k) => html`<li><button aria-label=${`Question ${k + 1}${labels[id]?.[x.id] ? ', played' : ''}`} aria-current=${x.id === cur} class=${labels[id]?.[x.id] ? 'done' : problem(x) ? 'bad' : ''} onClick=${() => setPick(x.id)}>${k + 1}</button></li>`)}</ol></section></div></div>
-    <div class="actionbar">${status === 'open' ? html`${!live.noLimit && html`<button class="btn ghost" onClick=${() => save({ 'live/endsAt': live.endsAt + 10000 })}>+10 s</button>`}<button class="btn big stop" disabled=${busy} onClick=${end}>End now and show results</button>`
+    <div class="actionbar">${status === 'open' ? html`${!live.noLimit && html`<button class="btn ghost" onClick=${() => save({ 'live/endsAt': live.endsAt + 10000 })}>+10 s</button>`}<button class="btn big stop" disabled=${busy} onClick=${end}>${aloud ? 'Nobody got it, show the answer' : 'End now and show results'}</button>`
       : status === 'locked' ? html`<button class="btn big" disabled=${busy} onClick=${end}>Show results</button>`
       : status === 'reveal' && next ? html`<button class="btn ghost" disabled=${busy} onClick=${() => start(cur)}>Play again</button><button class="btn big" disabled=${busy} onClick=${() => start(next.id)}>Next question</button>`
       : status === 'reveal' ? html`<p class="center grow"><b>All questions are played.</b></p>`
       : liveHere && live.status === 'open' ? html`<button class="btn big" onClick=${() => setPick(null)}>Back to the open question</button>`
       : html`<button class="btn big" disabled=${busy || !!bad} onClick=${() => start(cur)}>${done ? 'Play again' : 'Start question'}</button>`}</div></div>`;
+}
+
+// A question answered aloud: the host hears the answer and gives the points. Wrong moves on to the next in line.
+function BuzzJudge({ id, g, q, cur, points }) {
+  const ctx = useHost(), { live, players, scores, teamScores } = ctx, buzz = live.buzz, { list, next } = buzzOrder(useDb(`buzz/${buzz.id}`), players, buzz), [give, setGive] = useState(points), minus = g.wrong || 0;
+  const teams = live.sides ? gameTeams(g, players, ctx.teams, live.set) : {}, tid = live.sides?.[next?.id], team = p => teams[live.sides?.[p]]?.name;
+  const judge = ok => {
+    if (!next || twiceIn(`${buzz.id}${next.id}`)) return;
+    const has = (tid ? teamScores[tid] : scores[next.id])?.[id]?.[cur] || 0, up = unfix(ctx, id, award(ctx, id, tid ? 't' : 'p', tid || next.id, cur, int(has + (ok ? give : -minus)) || null));
+    const out = v => Object.fromEntries((tid ? teams[tid].members : [next.id]).map(p => [`live/buzz/out/${p}`, v])); // a wrong answer uses up the turn of the whole team
+    dropReplay(id);
+    change(ctx, up, ok ? buzzResult(live, q, { id: next.id, pts: give, ...(tid ? { team: tid } : {}) }) : out(true),
+      { buzz: buzz.id, back: ok ? { 'live/status': 'open', 'live/correct': null, 'live/right': null, 'live/buzz/won': null, 'live/buzz/open': true, [`labels/${id}/${cur}`]: null } : out(null) });
+  };
+  return html`<section class="card stack"><div class="row between"><h2>Buzzers <small>${list.length} buzzed</small></h2><b class=${buzz.open ? 'pill on' : 'pill'}>${buzz.open ? 'Open' : 'Locked'}</b></div>
+    ${next ? html`<div class="first"><small>${next.n > 1 ? `Buzzed ${ordinal(next.n)}, answers now` : 'Buzzed first, answers now'}</small><b>${team(next.id) ? `${team(next.id)} · ` : ''}<${Ico} of=${players[next.id].emoji} /> ${players[next.id].name}</b>
+        <div class="row"><button class="btn yes" onClick=${() => judge(true)}>Correct ${signed(give)}</button><button class="btn stop" onClick=${() => judge(false)}>Wrong ${minus ? `−${fmt(minus)}` : ''}</button></div></div>`
+      : html`<p class="muted">${list.length ? 'Everyone who buzzed was wrong. Others can still buzz.' : 'Waiting for the first buzz. The clock stops as soon as someone buzzes.'}</p>`}
+    ${list.length > 0 && html`<ol class="lines">${list.map(x => html`<li key=${x.id} class=${x.out ? 'dim' : ''}><span>${x.n}. <${Ico} of=${players[x.id].emoji} /> ${players[x.id].name}<small>${[team(x.id), x.out && 'Wrong'].filter(Boolean).join(' · ')}</small></span><b>${x.n > 1 ? `+${((x.at - list[0].at) / 1000).toFixed(2)} s` : 'first'}</b></li>`)}</ol>`}
+    <div class="row between"><span>Points for a correct answer</span><${NumberBox} value=${give} label="Points for a correct answer" onSet=${setGive} /></div>
+    <div class="row between"><span>Minus for a wrong answer</span><${NumberBox} value=${minus} label="Minus for a wrong answer" onSet=${v => save({ [`activities/${id}/wrong`]: Math.abs(v) })} /></div>
+    <div class="row"><button class="btn small ghost" onClick=${() => save({ 'live/buzz/open': !buzz.open })}>${buzz.open ? 'Lock all' : 'Open all'}</button><button class="btn small ghost" onClick=${() => save({ 'live/buzz': { id: newId(), open: true } })}>Clear and buzz again</button></div></section>`;
 }
 
 async function shrink(file) {
@@ -216,7 +239,7 @@ async function shrink(file) {
 
 function Prepare({ id, g, quiz }) {
   const { secret, players } = useHost(), list = sorted(quiz), roster = g.names || secret.roster || [], people = namesFor(g, players, roster);
-  const [edit, setEdit] = useState(null), [names, setNames] = useState(null), [all, setAll] = useState(true), [paste, setPaste] = useState(null), [busy, setBusy] = useState('');
+  const [edit, setEdit] = useState(null), [names, setNames] = useState(null), [all, setAll] = useState(true), [paste, setPaste] = useState(null), [single, setSingle] = useState('buzz'), [busy, setBusy] = useState('');
   const last = list.length ? list[list.length - 1].order + 1 : 0;
   const upload = async e => {
     const files = [...e.target.files]; e.target.value = ''; const failed = [];
@@ -231,7 +254,7 @@ function Prepare({ id, g, quiz }) {
   };
   const move = (i, d) => { const a = list[i], b = list[i + d]; if (b) save({ [`quiz/${id}/${a.id}/order`]: b.order, [`quiz/${id}/${b.id}/order`]: a.order }); };
   const del = async q => { if (await ask('Delete this question?', q.prompt || 'Photo question', 'Delete')) save({ [`quiz/${id}/${q.id}`]: null, ...(q.img ? { [`media/${q.img}`]: null } : {}) }); };
-  const parsed = paste === null ? null : parseImport(paste);
+  const parsed = paste === null ? null : parseImport(paste, single);
   const addPasted = async () => { const up = {}; parsed.good.forEach((q, i) => { up[`quiz/${id}/${newId()}`] = { ...q, order: last + i }; }); await save(up); toast(`${plural(parsed.good.length, 'question')} added`); setPaste(null); };
   return html`<div class="stack"><div class="row wrap">
       <button class="btn" onClick=${() => setEdit({ type: g.kind === 'kid' ? 'person' : 'choice', order: last })}>Add question</button>
@@ -241,7 +264,7 @@ function Prepare({ id, g, quiz }) {
     ${g.kind === 'kid' && html`<p class="muted">Add all photos at once, then choose who is in each one. ${g.names ? `Players choose from the ${g.names.length} names in the name list.` : 'Everyone who joined is already in the list, and you can add more names.'}</p>`}
     ${list.map((q, i) => html`<div class="card qrow" key=${q.id}>${q.img && html`<${Photo} id=${q.img} />`}<div class="grow"><b>${i + 1}. ${q.prompt || 'Photo'}</b>
         ${q.type === 'person' ? html`<${WhoPicker} ...${{ id, g }} value=${q.answer || ''} onPick=${n => save({ [`quiz/${id}/${q.id}/answer`]: n })} />`
-          : html`<small>${correctText(q)}</small>`}${problem(q) && html`<small class="error">${problem(q)}</small>`}<small>${fmt(q.points ?? g.points)} pts · ${timeText(secondsFor(q, g))}</small></div>
+          : html`<small>${q.type === 'buzz' ? 'Buzzer: ' : ''}${correctText(q)}</small>`}${problem(q) && html`<small class="error">${problem(q)}</small>`}<small>${fmt(q.points ?? g.points)} pts · ${timeText(secondsFor(q, g))}</small></div>
       <div class="acts"><button class="icon" aria-label="Move up" disabled=${!i} onClick=${() => move(i, -1)}><${Ico} of="up" /></button><button class="icon" aria-label="Move down" disabled=${i === list.length - 1} onClick=${() => move(i, 1)}><${Ico} of="down" /></button>
         <button class="icon" aria-label="Edit" onClick=${() => setEdit(q)}><${Ico} of="pencil" /></button><button class="icon" aria-label="Delete" onClick=${() => del(q)}><${Ico} of="x" /></button></div></div>`)}
     ${edit && html`<${QuestionForm} ...${{ id, g, q: edit }} onClose=${() => setEdit(null)} />`}
@@ -249,7 +272,8 @@ function Prepare({ id, g, quiz }) {
       <textarea rows="12" aria-label="Names" value=${names} onInput=${e => setNames(e.target.value)}></textarea>
       <label class="row"><input type="checkbox" checked=${all} onChange=${e => setAll(e.target.checked)} />Also offer everyone who joined${all ? `: ${peopleNames(players).join(', ') || 'nobody yet'}` : ''}</label>
       <div class="row end"><button class="btn" onClick=${async () => { const list = [...new Set(names.split('\n').map(s => s.trim().slice(0, 60)).filter(Boolean))]; if (!all && list.length < 2) return toast('Add at least 2 names.'); await save(all ? { 'secret/roster': list, [`activities/${id}/names`]: null } : { [`activities/${id}/names`]: list }); setNames(null); }}>Save</button></div><//>`}
-    ${parsed && html`<${Modal} title="Paste a list" onClose=${() => setPaste(null)}><p class="muted">One question per line. Put * after the correct option. With a single answer, players type it. Rows copied from Excel work too.</p>
+    ${parsed && html`<${Modal} title="Paste a list" onClose=${() => setPaste(null)}><p class="muted">One question per line. Put * after the correct option. Rows copied from Excel work too.</p>
+      <div class="field"><span>Questions with only one answer</span><${Seg} label="Questions with only one answer" value=${single} onChange=${setSingle} options=${[['buzz', 'Buzz and say it'], ['text', 'Type it']]} /></div>
       <textarea rows="10" aria-label="Questions" placeholder=${'Capital of Nepal? | Pokhara | Kathmandu* | Butwal\nHighest mountain? | Everest; Sagarmatha'} value=${paste} onInput=${e => setPaste(e.target.value)}></textarea>
       ${parsed.bad.map(b => html`<p class="error">${b}</p>`)}<div class="row end"><button class="btn" disabled=${!parsed.good.length} onClick=${addPasted}>Add ${plural(parsed.good.length, 'question')}</button></div><//>`}</div>`;
 }
@@ -289,19 +313,24 @@ function QuestionForm({ id, g, q, onClose }) {
     await save(up); onClose();
   };
   return html`<${Modal} title=${q.id ? 'Edit question' : 'Add question'} onClose=${onClose}><form class="stack" onSubmit=${submit}>
-    <${Seg} label="Answer type" value=${f.type} onChange=${type => set({ ...f, type, answer: '' })} options=${[['choice', 'Options'], ['text', 'Typed'], ['person', 'Name']]} />
+    <${Seg} label="Answer type" value=${f.type} onChange=${type => set({ ...f, type, answer: '' })} options=${[['choice', 'Options'], ['buzz', 'Buzzer'], ['text', 'Typed'], ['person', 'Name']]} />
     <${Field} label="Question" hint="Emojis work here too"><textarea rows="2" maxlength="300" value=${f.prompt} onInput=${put('prompt')}></textarea><//>
     <div class="row">${photo ? html`<div class="photo"><img src=${photo} alt="New photo" /></div>` : f.img && html`<${Photo} id=${f.img} />`}
       <label class="btn ghost small">${photo || f.img ? 'Change photo' : 'Add a photo'}<input type="file" accept="image/*" hidden onChange=${async e => { try { setPhoto(await shrink(e.target.files[0])); } catch { toast('That photo cannot be opened. Save it as JPG.'); } }} /></label>
       ${(photo || f.img) && html`<button type="button" class="btn ghost small" onClick=${() => { setPhoto(null); set({ ...f, img: null }); }}>Remove photo</button>`}</div>
     ${f.type === 'choice' ? html`<fieldset class="stack"><legend>Options. Select the correct one.</legend>${f.options.map((o, i) => html`<div class="row"><input type="radio" name="correct" aria-label=${`Option ${LETTERS[i]} is correct`} checked=${f.correct === i} onChange=${() => set({ ...f, correct: i })} />
         <input class="grow" aria-label=${`Option ${LETTERS[i]}`} placeholder=${LETTERS[i]} maxlength="100" value=${o} onInput=${e => set({ ...f, options: f.options.map((x, k) => k === i ? e.target.value : x) })} /></div>`)}</fieldset>`
+      : f.type === 'buzz' ? html`<${Field} label="Correct answer" hint="Players buzz and say it aloud. Only you see this until you decide."><input value=${f.answer} maxlength="300" onInput=${put('answer')} /><//>`
       : f.type === 'text' ? html`<${Field} label="Correct answer" hint="Separate other accepted spellings with ;"><input value=${f.answer} maxlength="200" onInput=${put('answer')} /><//>`
       : html`<div class="field"><span>Who is it?</span><${WhoPicker} ...${{ id, g }} value=${f.answer} onPick=${answer => set({ ...f, answer })} /></div>`}
     <div class="row"><${Field} label="Points"><input type="number" inputmode="numeric" placeholder=${g.points} value=${f.points ?? ''} onInput=${put('points')} /><//>
       <${Field} label="Time limit"><${TimeSelect} same=${`Same as game (${timeText(secondsFor({}, g))})`} value=${f.seconds} onChange=${seconds => set({ ...f, seconds })} /><//></div>
     <div class="row end"><button class="btn">Save question</button></div></form><//>`;
 }
+
+const taps = {};
+const twiceIn = key => { const t = Date.now(), again = t - (taps[key] || 0) < 600; taps[key] = t; return again; }; // a double tap counts once
+const again = () => { for (const k in taps) if (k !== 'next') delete taps[k]; }; // after taking something back, the same button works at once
 
 // Every change the host makes by hand to points or rounds goes through here, so it can always be undone.
 const history = [];
@@ -509,8 +538,6 @@ function Placing({ id, g, tid, addTask }) {
 }
 
 // One song, one winner. "Correct" gives the points, locks every buzzer and ends the round in a single step.
-const taps = {};
-const twiceIn = key => { const t = Date.now(), again = t - (taps[key] || 0) < 600; taps[key] = t; return again; }; // a double tap counts once
 function Buzzer({ id, g, step, cur, nextTask }) {
   const ctx = useHost(), { live, players, scores } = ctx, mine = live.screen === 'game' && live.act === id && live.buzz, buzz = mine && (!mine.slot || mine.slot === cur) ? mine : null;
   const order = Object.entries(useDb(buzz ? `buzz/${buzz.id}` : null) || {}).filter(([p]) => players[p]).sort((a, b) => a[1] - b[1]);
@@ -530,6 +557,7 @@ function Buzzer({ id, g, step, cur, nextTask }) {
       { buzz: buzz.id, won: ok && `${id}/${cur}`, back: ok ? { 'live/buzz/won': null } : out(null) });
   };
   const takeBack = () => {
+    again();
     const i = history.findLastIndex(x => x.won === `${id}/${cur}`); if (i >= 0) history.splice(i, 1);
     save({ ...(won.team || players[won.id] ? award(ctx, id, won.team ? 't' : 'p', won.team || won.id, cur, int(has(won.team, won.id) - won.pts) || null) : {}), ...(known ? { [task]: null } : {}), ...(buzz ? { 'live/buzz/won': null } : {}) });
   };

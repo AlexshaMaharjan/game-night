@@ -58,7 +58,7 @@ export const Prompt = ({ text }) => text ? html`<h2 class=${emojiOnly(text) ? 'p
 
 export function Countdown({ live }) {
   const t = useNow(200, live.status === 'open');
-  if (live.status !== 'open') return null;
+  if (live.status !== 'open' || live.stopped) return null;
   const ready = Math.ceil((live.startsAt - t) / 1000);
   if (live.noLimit) return html`<div class="count"><b>${ready > 0 ? `Get ready… ${ready}` : 'No time limit'}</b></div>`;
   const left = Math.max(0, live.endsAt - t), share = Math.min(1, left / (live.endsAt - live.startsAt));

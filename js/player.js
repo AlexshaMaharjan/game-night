@@ -3,7 +3,7 @@ import { html, Garland, Countdown, Timer, Prompt, Photo, Podium, LETTERS, AVATAR
 import { iconOf } from './icons.js';
 import { useGames } from './live.js';
 import { useDb, useNow, write, serverTimestamp, logout, confirmPin, typed } from './store.js';
-import { gameTotal, playerTotal, norm, fmt, counted, slotOf, koRounds, koScores, nightTotal, worthOf, byTap, ordinal, rkPoints, gameTeams, sideMap, matchWho } from './logic.js';
+import { buzzOrder, gameTotal, playerTotal, norm, fmt, counted, slotOf, koRounds, koScores, nightTotal, worthOf, byTap, ordinal, rkPoints, gameTeams, sideMap, matchWho } from './logic.js';
 
 export function Player({ uid, me, isHost }) {
   const live = useDb('live') || {}, scores = useDb(`scores/${uid}`), games = useGames() || {}, teams = useDb('teams') || {};
@@ -50,6 +50,13 @@ function Question({ uid, live, scores, game, team }) {
   const early = t < live.startsAt, over = live.status !== 'open' || t > live.endsAt;
   const send = v => { if (mine || early || over || !v.trim()) return;
     write(`answers/${live.act}/${live.qid}/${uid}`, { v: v.trim(), at: serverTimestamp() }).catch(() => toast('Too late, that answer did not count.')); };
+  const aloud = live.type === 'buzz', players = useDb(aloud ? 'players' : null) || {}, mineBuzz = buzzOrder(useDb(aloud ? `buzz/${live.buzz?.id}` : null), players, live.buzz).list.find(x => x.id === uid);
+  if (live.status === 'reveal' && aloud) {
+    const own = scores?.[live.act], pts = (own?.[live.qid] || 0) + (own?.['tm_' + live.qid] || 0), won = live.buzz?.won, kind = pts > 0 ? 'right' : live.buzz?.out?.[uid] ? 'wrong' : 'none';
+    return html`<div class=${'result ' + kind} role="status"><span class="mark" aria-hidden="true"><${Ico} of=${{ right: 'check', wrong: 'x', none: 'minus' }[kind]} /></span>
+      <h1>${kind === 'right' ? 'Correct!' : kind === 'wrong' ? 'Not this time' : won ? 'Round over' : 'Nobody got it'}</h1><p class="plus">${signed(pts)} points${game?.skip?.[live.qid] ? ', but this question does not count' : ''}</p>
+      <div class="answer"><small>Correct answer</small><b>${live.correct}</b>${won && won.id !== uid && html`<small>${players[won.id]?.name || 'Someone who left'} got it</small>`}${mineBuzz && html`<small>You buzzed ${ordinal(mineBuzz.n)}</small>`}</div></div>`;
+  }
   if (live.status === 'reveal') {
     const own = scores?.[live.act], pts = (own?.[live.qid] || 0) + (own?.['tm_' + live.qid] || 0), kind = pts > 0 ? 'right' : mine || said ? 'wrong' : 'none';
     return html`<div class=${'result ' + kind} role="status"><span class="mark" aria-hidden="true"><${Ico} of=${{ right: 'check', wrong: 'x', none: 'minus' }[kind]} /></span>
@@ -60,9 +67,9 @@ function Question({ uid, live, scores, game, team }) {
   const many = live.type === 'person' && live.options?.length > 6;
   const opts = (live.options || []).filter(o => !find || norm(o).includes(norm(find)));
   return html`<div class="ask"><div class="row between muted"><span><${Ico} of=${game?.emoji} /> ${game?.title}</span><span>${live.n} of ${live.total} · ${fmt(live.points)} pts</span></div>
-    ${team && html`<p class="teamnote">You vote for <b>${team.name}</b>. The answer most of you pick counts.</p>`}
+    ${team && html`<p class="teamnote">${aloud ? html`You buzz for <b>${team.name}</b>.` : html`You vote for <b>${team.name}</b>. The answer most of you pick counts.`}</p>`}
     <${Countdown} live=${live} /><${Prompt} text=${live.prompt} />${live.img && html`<${Photo} id=${live.img} />`}
-    ${mine ? html`<div class="locked"><small>Your ${team ? 'vote' : 'answer'} is in</small><b>${mine.v}</b><small>${live.waiting ? `Waiting for ${plural(live.waiting, 'player')}` : 'Results are coming…'}</small></div>`
+    ${aloud ? live.buzz && html`<div class="padbox"><${BuzzPad} ...${{ uid, buzz: live.buzz, side: live.sides?.[uid], early, after: '' }} /></div>` : mine ? html`<div class="locked"><small>Your ${team ? 'vote' : 'answer'} is in</small><b>${mine.v}</b><small>${live.waiting ? `Waiting for ${plural(live.waiting, 'player')}` : 'Results are coming…'}</small></div>`
       : over ? html`<div class="locked"><b>Time's up</b></div>`
       : live.type === 'text' ? html`<form class="stack" onSubmit=${e => { e.preventDefault(); send(text); }}>
           <input class="bigin" aria-label="Your answer" placeholder="Type your answer" maxlength="100" autocomplete="off" value=${text} onInput=${e => setText(e.target.value)} />
@@ -71,15 +78,20 @@ function Question({ uid, live, scores, game, team }) {
           <div class=${many ? 'tiles names' : 'tiles'}>${opts.map((o, i) => html`<button key=${o} class=${many ? 'tile' : 'tile c' + i % 6} disabled=${early} onClick=${() => send(o)}>${!many && html`<i>${LETTERS[i]}</i>`}<span>${o}</span></button>`)}</div>`}</div>`;
 }
 
+// The buzzer for songs and for questions answered aloud. It always shows your own rank and whose turn it is.
+function BuzzPad({ uid, buzz, side, early, after }) {
+  const players = useDb('players') || {}, { list, next } = buzzOrder(useDb(`buzz/${buzz.id}`), players, buzz), place = list.find(x => x.id === uid)?.n, out = buzz.out?.[uid], first = next?.id, turn = first === uid;
+  const [sending, setSending] = useState(false); // the rank is shown once the server has put everyone in order
+  const hit = () => { if (place || !buzz.open || early) return; navigator.vibrate?.(60); setSending(true); write(`buzz/${buzz.id}/${uid}`, serverTimestamp()).catch(() => toast('Too late, the buzzer is locked.')).finally(() => setSending(false)); };
+  const won = buzz?.won, me = !!won && (won.id === uid || (!!won.team && won.team === side)), state = won ? (me ? 'hit' : 'shut') : out ? 'out' : place ? 'hit' : buzz.open && !early ? 'ready' : 'shut';
+  return html`<button class=${'buzzer ' + state} disabled=${state !== 'ready'} onPointerDown=${hit} onClick=${hit}>${won ? (won.id === uid ? 'You got it!' : me ? 'Your team got it!' : 'Round over') : { out: 'Wait for the next one', hit: sending ? 'Buzzed!' : place === 1 ? "You're first!" : `You're number ${place}`, ready: 'BUZZ', shut: early ? 'Get ready' : 'Locked' }[state]}</button>
+      <p role="status">${won ? (me ? `Well done! ${after}` : html`<b><${Ico} of=${players[won.id]?.emoji} /> ${players[won.id]?.name}</b> got it. ${after}`) : turn && !sending ? html`<b>${place > 1 ? "It's your turn now. " : ''}Say your answer!</b>` : first && !sending ? html`<b><${Ico} of=${players[first]?.emoji} /> ${players[first]?.name}</b> answers` : buzz.open ? 'Buzz when you know it' : 'The host opens the buzzer'}</p>`;
+}
+
 function PhysicalGame({ uid, live, game, scores, teams, mates, side }) {
-  const buzz = live.buzz, order = useDb(buzz ? `buzz/${buzz.id}` : null) || {}, players = useDb('players') || {};
-  const list = Object.entries(order).sort((a, b) => a[1] - b[1]).map(([id]) => id);
-  const place = list.indexOf(uid) + 1, out = buzz?.out?.[uid], first = list.find(id => !buzz?.out?.[id]);
-  const hit = () => { if (place || !buzz.open) return; navigator.vibrate?.(60); write(`buzz/${buzz.id}/${uid}`, serverTimestamp()).catch(() => toast('Too late, the buzzer is locked.')); };
-  const won = buzz?.won, me = !!won && (won.id === uid || (!!won.team && won.team === side)), state = won ? (me ? 'hit' : 'shut') : out ? 'out' : place ? 'hit' : buzz?.open ? 'ready' : 'shut';
+  const buzz = live.buzz, players = useDb('players') || {};
   return html`<div class="stage"><h1><${Ico} of=${game?.emoji} /> ${game?.title}</h1><${Timer} timer=${live.timer} />
-    ${buzz && html`<button class=${'buzzer ' + state} disabled=${state !== 'ready'} onPointerDown=${hit} onClick=${hit}>${won ? (won.id === uid ? 'You got it!' : me ? 'Your team got it!' : 'Round over') : { out: 'Wait for the next one', hit: place === 1 ? "You're first!" : `You're number ${place}`, ready: 'BUZZ', shut: 'Locked' }[state]}</button>
-      <p role="status">${won ? (me ? 'Well done! The next song comes soon.' : html`<b><${Ico} of=${players[won.id]?.emoji} /> ${players[won.id]?.name}</b> got it. The next song comes soon.`) : first ? html`<b><${Ico} of=${players[first]?.emoji} /> ${players[first]?.name}</b> answers` : buzz.open ? 'Buzz when you know it' : 'The host opens the buzzer'}</p>`}
+    ${buzz && html`<${BuzzPad} ...${{ uid, buzz, side, after: 'The next song comes soon.' }} />`}
     ${byTap(game) && html`<${Standing} ...${{ uid, game, players, teams }} />`}
     ${mates && !byTap(game) && html`<p>You play in <b>${mates.name}</b>${mates.members.length > 1 ? ` with ${mates.members.filter(p => p !== uid).map(p => players[p].name).join(', ')}` : ''}</p>`}
     ${!buzz && !live.timer && !byTap(game) && html`<p class="muted">Put your phone down and play. Your host adds the points.</p>`}
@@ -117,5 +129,5 @@ function MyScores({ uid, me, scores, valid, games, total, isHost, night, plain }
 }
 function QuizLine({ uid, act, q, l, pts, off, team }) {
   const mine = useDb(`answers/${act}/${q}/${uid}`);
-  return html`<li class=${off ? 'off' : ''}><span class=${pts > 0 ? 'ok' : 'no'} aria-label=${pts > 0 ? 'Correct' : 'Wrong'}><${Ico} of=${pts > 0 ? 'check' : 'x'} /></span><span>${l.n}. ${l.prompt || 'Photo'}<small>${l.correct}${pts > 0 ? '' : mine ? ` · you said ${mine.v}` : ' · no answer'}${team ? ' · team' : ''}${off ? ' · does not count' : ''}</small></span><b>${signed(pts)}</b></li>`;
+  return html`<li class=${off ? 'off' : ''}><span class=${pts > 0 ? 'ok' : 'no'} aria-label=${pts > 0 ? 'Correct' : 'Wrong'}><${Ico} of=${pts > 0 ? 'check' : 'x'} /></span><span>${l.n}. ${l.prompt || 'Photo'}<small>${l.correct}${pts > 0 ? '' : l.buzz ? '' : mine ? ` · you said ${mine.v}` : ' · no answer'}${team ? ' · team' : ''}${off ? ' · does not count' : ''}</small></span><b>${signed(pts)}</b></li>`;
 }

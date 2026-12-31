@@ -165,3 +165,7 @@ test('try-out and real game are kept apart', () => {
   assert.deepEqual(at('try'), { a: { t: 5, bonus: 7 } }); assert.deepEqual(at(undefined), { a: { r: 3, bonus: 2 } });
   assert.deepEqual(L.namesFor({ names: ['Nisha S', 'Nisha N'] }, { x: { name: 'Zed' } }, ['Old']), ['Nisha N', 'Nisha S']); assert.deepEqual(L.namesFor({}, { x: { name: 'Zed' } }, ['Old']), ['Old', 'Zed']);
 });
+test('questions answered aloud: list format and whose turn it is', () => {
+  const { good, bad } = L.parseImport('Tallest mountain? | Everest; also Sagarmatha\nPick | A | B*', 'buzz'); assert.equal(bad.length, 0); assert.equal(good[0].type, 'buzz'); assert.equal(L.correctText(good[0]), 'Everest; also Sagarmatha'); assert.equal(good[1].type, 'choice'); assert.equal(L.problem(good[0]), '');
+  const o = { b: 20, a: 10, gone: 5, c: 30 }, p = { a: {}, b: {}, c: {} }; assert.deepEqual(L.buzzOrder(o, p, {}).list.map(x => x.id + x.n), ['a1', 'b2', 'c3']); assert.equal(L.buzzOrder(o, p, { out: { a: true } }).next.id, 'b'); assert.equal(L.buzzOrder(o, p, { won: { id: 'a' } }).next, undefined); assert.equal(L.buzzOrder(null, p, null).next, undefined);
+});

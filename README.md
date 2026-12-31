@@ -3,6 +3,7 @@
 A phone-based party game app. Everyone opens one link, logs in with a name and PIN, and plays. The host controls all screens and scores.
 
 - **Quiz and Guess the kid:** the host prepares questions, photos and answers. Players answer on their phones. Results appear when the timer ends, or earlier if the host ends it.
+- **Questions answered aloud:** quiz questions can also use the buzzer. Phones show each player's rank, the viewer shows the three fastest, and the host gives the points.
 - **Guess the song:** a buzzer on every phone. The host opens, locks or resets all of them at once.
 - **Knockout games** (such as the sitting game): the host taps who is out. Points climb by themselves each round, and every number can be changed.
 - **Finishing order** (such as write 1 to 100): the host taps people in the order they finish. First place gets the most, last place the least.
